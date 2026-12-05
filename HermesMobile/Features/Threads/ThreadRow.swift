@@ -15,6 +15,8 @@ struct ThreadRow: View {
     var isWorking = false
     /// The owning bot's name, when there is more than one bot to tell apart.
     var botName: String?
+    /// The Mac the thread is on, where several are paired and nothing else says so.
+    var macName: String?
     /// The matching message text of a search hit; replaces the preview.
     var snippet: [ThreadSnippetPart]?
     /// False under the "Pinned" heading, where a pin on every row says nothing.
@@ -51,7 +53,7 @@ struct ThreadRow: View {
                     originIcon
                     VStack(alignment: .leading, spacing: Spacing.xxs) {
                         titleAndSecondLine
-                        if botName != nil || thread.archived {
+                        if botName != nil || macName != nil || thread.archived {
                             HStack(spacing: Spacing.md) { tags }
                                 .padding(.top, Spacing.xxs)
                         }
@@ -173,6 +175,10 @@ struct ThreadRow: View {
     }
 
     @ViewBuilder private var tags: some View {
+        if let macName {
+            Label(macName, systemImage: "desktopcomputer")
+                .labelStyle(ThreadRowTagStyle())
+        }
         if let botName {
             Label(botName, systemImage: "person.crop.circle")
                 .labelStyle(ThreadRowTagStyle())
@@ -195,6 +201,7 @@ struct ThreadRow: View {
             parts.append(preview)
         }
         parts.append("Started from \(ThreadSource(thread.source).title)")
+        if let macName { parts.append("On \(macName)") }
         if let botName { parts.append("Bot: \(botName)") }
         if thread.archived { parts.append("Archived") }
         if let date = thread.sortDate, !isWorking { parts.append("Last active " + RelativeTimeText.string(for: date, style: .long)) }

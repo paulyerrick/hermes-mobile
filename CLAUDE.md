@@ -75,6 +75,9 @@ Still to verify on physical folding hardware:
    how the columns should treat the fold. Nothing uses the hinge APIs for layout yet.
 3. Sheets (new job, memory editor, thread details) at the Duo's real sizes with the keyboard up.
 
+Several paired Macs (per-Mac links, the Mac switcher in the toolbar badge, Macs in System, threads
+from every Mac) exist but are unverified on the real phone; see `App/InstancesDebug.swift` for sample routes.
+
 ## Safety
 
 - The phone talks to the Mac over Tailscale through `./mac/hermes-mobile`. Never run

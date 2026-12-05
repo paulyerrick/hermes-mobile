@@ -13,12 +13,50 @@ public struct HermesConnection: Codable, Sendable, Hashable, Identifiable {
     public var baseURLs: [URL]
     /// The Hermes session token (`HERMES_DASHBOARD_SESSION_TOKEN` on the host).
     public var token: String
+    /// The install's own id (`install_id` in `GET /api/status`), once the app has
+    /// seen it. Two pairings with the same one are the same Hermes install.
+    public var installID: String?
 
-    public init(id: UUID = UUID(), name: String, baseURLs: [URL], token: String) {
+    public init(id: UUID = UUID(), name: String, baseURLs: [URL], token: String, installID: String? = nil) {
         self.id = id
         self.name = name
         self.baseURLs = baseURLs
         self.token = token
+        self.installID = installID
+    }
+
+    /// The host of the most preferred address, e.g. `100.64.0.1`.
+    public var host: String? {
+        baseURLs.first?.host()
+    }
+
+    /// A name for each connection that tells it apart from the others.
+    ///
+    /// Usually that is the name it was paired with. When two share a name ("Mac"
+    /// and "Mac"), each of those gets its address added, and if even that is
+    /// shared, a number.
+    public static func distinctNames(for connections: [HermesConnection]) -> [UUID: String] {
+        func key(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        let nameCounts = Dictionary(grouping: connections, by: { key($0.name) }).mapValues(\.count)
+        var names: [UUID: String] = [:]
+        for connection in connections {
+            guard nameCounts[key(connection.name), default: 0] > 1, let host = connection.host else {
+                names[connection.id] = connection.name
+                continue
+            }
+            names[connection.id] = "\(connection.name) (\(host))"
+        }
+        // Same name and the same first address: number them in their saved order.
+        let labelCounts = Dictionary(grouping: connections, by: { key(names[$0.id] ?? $0.name) }).mapValues(\.count)
+        var seen: [String: Int] = [:]
+        for connection in connections {
+            let label = names[connection.id] ?? connection.name
+            guard labelCounts[key(label), default: 0] > 1 else { continue }
+            let number = seen[key(label), default: 0] + 1
+            seen[key(label)] = number
+            if number > 1 { names[connection.id] = "\(label) \(number)" }
+        }
+        return names
     }
 }
 

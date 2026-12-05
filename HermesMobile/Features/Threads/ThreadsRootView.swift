@@ -3,6 +3,10 @@ import SwiftUI
 
 /// Root of the Threads tab: every thread across all bots, most recently active
 /// first, with search, a filter, and the edits a thread list needs.
+///
+/// With several Macs paired, the list has one part per Mac (the active one first),
+/// each with its own sections, and every row remembers which Mac it is on: opening
+/// it, editing it and its chat all go to that Mac.
 struct ThreadsRootView: View {
     @Environment(AppModel.self) private var app
     @State private var model = ThreadListModel()
@@ -83,6 +87,14 @@ struct ThreadsRootView: View {
     }
 
     @ViewBuilder private var threadList: some View {
+        if app.threadsHasSeveralMacs {
+            macsThreadList
+        } else {
+            oneMacThreadList
+        }
+    }
+
+    @ViewBuilder private var oneMacThreadList: some View {
         let sections = ThreadListGrouping.sections(for: model.visibleThreads)
         if sections.isEmpty {
             if model.isSwitchingFilter {
@@ -105,11 +117,132 @@ struct ThreadsRootView: View {
                     }
                     .listSectionSeparator(.hidden)
                 }
+                pageFooter(for: app.threadsMacs.first)
                 listFooter
             }
             .hermesListStyle()
             .threadsCompactSections()
             .refreshable { await reload(refreshingCounts: true) }
+        }
+    }
+
+    /// Several Macs: a part per Mac, the active one first, each with its own
+    /// sections. A Mac that does not answer says so in one quiet line.
+    @ViewBuilder private var macsThreadList: some View {
+        let macs = app.threadsMacs
+        let shown = Set(macs.filter(\.showsThreads).map(\.id))
+        let byMac = ThreadListGrouping.sectionsByMac(
+            for: model.visibleThreads.filter { shown.contains($0.instanceID ?? macs.first?.id) }, unmarked: macs.first?.id)
+        let everyMacAnswered = macs.allSatisfy { $0.showsThreads && model.failure(for: $0.id) == nil }
+        if byMac.isEmpty, everyMacAnswered {
+            if model.isSwitchingFilter {
+                LoadingView("Loading threads…")
+            } else {
+                ScrollView {
+                    emptyState
+                        .containerRelativeFrame(.vertical)
+                }
+                .refreshable { await reload(refreshingCounts: true) }
+            }
+        } else {
+            List {
+                if !model.filter.isDefault { filterSummary }
+                ForEach(macs) { mac in
+                    let sections = byMac[mac.id] ?? []
+                    Section {
+                        macNote(mac, isEmpty: sections.isEmpty)
+                    } header: {
+                        macHeader(mac)
+                    }
+                    .listSectionSeparator(.hidden)
+                    ForEach(sections) { section in
+                        Section {
+                            ForEach(section.threads) { thread in row(thread, showsPin: section.group != .pinned) }
+                        } header: {
+                            sectionHeader(SectionHeader(section.group.title))
+                        }
+                        .listSectionSeparator(.hidden)
+                    }
+                    if mac.showsThreads { pageFooter(for: mac) }
+                }
+                listFooter
+            }
+            .hermesListStyle()
+            .threadsCompactSections()
+            .refreshable { await reload(refreshingCounts: true) }
+        }
+    }
+
+    /// The heading of one Mac's part of the list.
+    private func macHeader(_ mac: ThreadsMac) -> some View {
+        HStack(spacing: Spacing.sm) {
+            StatusDot(Self.dot(for: mac))
+            Text(mac.name)
+                .font(.hermesHeadline)
+                .foregroundStyle(.hermesInk)
+                .lineLimit(1)
+            if mac.isActive {
+                Text("In use")
+                    .font(.hermesCaption)
+                    .foregroundStyle(.hermesInkTertiary)
+            }
+            Spacer(minLength: 0)
+        }
+        .textCase(nil)
+        .padding(.top, Spacing.lg)
+        .padding(.bottom, Spacing.xxs)
+        .listRowInsets(EdgeInsets(top: 0, leading: Layout.screenMargin, bottom: 0, trailing: Layout.screenMargin))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel(mac.isActive ? "\(mac.name), in use" : mac.name)
+    }
+
+    /// One quiet line under a Mac's heading when its threads are not listed.
+    @ViewBuilder private func macNote(_ mac: ThreadsMac, isEmpty: Bool) -> some View {
+        let failed = mac.showsThreads && model.failure(for: mac.id) != nil
+        let note: String? =
+            if mac.needsRepairing {
+                "Needs pairing again. Its threads show once it is paired."
+            } else if !mac.showsThreads {
+                mac.status == .connecting ? "Connecting…" : "Offline. Its threads show when it is back."
+            } else if failed {
+                switch (mac.status, isEmpty) {
+                case (.connected, true): "Couldn’t load its threads."
+                case (.connected, false): "Couldn’t refresh its threads. Showing what was loaded earlier."
+                case (_, true): "Offline. Its threads show when it is back."
+                case (_, false): "Offline. Showing what was loaded earlier."
+                }
+            } else if isEmpty, model.page(for: mac.id) != nil {
+                "No threads here."
+            } else {
+                nil
+            }
+        if let note {
+            HStack(spacing: Spacing.sm) {
+                Text(note)
+                    .font(.hermesFootnote)
+                    .foregroundStyle(.hermesInkTertiary)
+                Spacer(minLength: Spacing.sm)
+                if failed {
+                    Button("Try again") {
+                        app.retryConnection()
+                        Task { await reload() }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.hermesFootnote.weight(.semibold))
+                }
+            }
+            .hermesListRow()
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    private static func dot(for mac: ThreadsMac) -> StatusDot.Status {
+        if mac.needsRepairing { return .warn }
+        switch mac.status {
+        case .connected: return .ok
+        case .connecting: return .busy
+        case .offline: return .error
         }
     }
 
@@ -161,26 +294,34 @@ struct ThreadsRootView: View {
         return parts.joined(separator: ", ")
     }
 
+    /// Loads one Mac's next page when it scrolls into view.
+    @ViewBuilder private func pageFooter(for mac: ThreadsMac?) -> some View {
+        if let mac, let page = model.page(for: mac.id), page.hasMore, let source = mac.source {
+            Group {
+                if model.loadMoreError(for: mac.id) != nil {
+                    Button("Couldn’t load more threads. Try again") { Task { await model.loadMore(from: source) } }
+                        .buttonStyle(.borderless)
+                        .font(.hermesFootnote.weight(.semibold))
+                } else {
+                    ProgressView()
+                        .accessibilityLabel("Loading more threads")
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: Layout.minTapTarget)
+            .hermesListRow()
+            .listRowSeparator(.hidden)
+            .task(id: FooterKey(offset: page.nextOffset, loadedAt: model.threads.loadedAt)) {
+                guard model.loadMoreError(for: mac.id) == nil else { return }
+                await model.loadMore(from: source)
+            }
+        }
+    }
+
     @ViewBuilder private var listFooter: some View {
         if let content = model.threads.value, content.filter == model.filter {
             if content.hasMore {
-                Group {
-                    if model.loadMoreError != nil {
-                        Button("Couldn’t load more threads. Try again") { perform { client in await model.loadMore(using: client) } }
-                            .buttonStyle(.borderless)
-                            .font(.hermesFootnote.weight(.semibold))
-                    } else {
-                        ProgressView()
-                            .accessibilityLabel("Loading more threads")
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: Layout.minTapTarget)
-                .hermesListRow()
-                .listRowSeparator(.hidden)
-                .task(id: FooterKey(offset: content.nextOffset, loadedAt: model.threads.loadedAt)) {
-                    guard model.loadMoreError == nil, let client = app.threadsClient else { return }
-                    await model.loadMore(using: client)
-                }
+                // Each Mac's own footer loads its next page.
+                EmptyView()
             } else if content.threads.count > ThreadListModel.pageSize / 2 {
                 Text(content.total == 1 ? "1 thread" : "\(content.total.formatted()) threads")
                     .font(.hermesCaption)
@@ -216,7 +357,7 @@ struct ThreadsRootView: View {
             List {
                 if !titleMatches.isEmpty {
                     Section {
-                        ForEach(titleMatches) { thread in row(thread) }
+                        ForEach(titleMatches, id: \.threadKey) { thread in row(thread, namingMac: true) }
                     } header: {
                         sectionHeader(SectionHeader("Titles", count: titleMatches.count))
                     }
@@ -225,7 +366,7 @@ struct ThreadsRootView: View {
                     if let error = model.search.error {
                         InlineBanner(
                             .warning, "Couldn’t search messages", message: error.localizedDescription, actionTitle: "Try again"
-                        ) { perform { client in await model.runSearch(query, using: client) } }
+                        ) { Task { await model.runSearch(query, from: app.threadsSources) } }
                             .hermesListRow()
                             .listRowSeparator(.hidden)
                     } else if isWaiting {
@@ -244,7 +385,9 @@ struct ThreadsRootView: View {
                             .hermesListRow()
                             .listRowSeparator(.hidden)
                     } else {
-                        ForEach(hits) { hit in row(hit.session, snippet: ThreadSearchText.parts(of: hit.snippet)) }
+                        ForEach(hits, id: \.session.threadKey) { hit in
+                            row(hit.session, snippet: ThreadSearchText.parts(of: hit.snippet), namingMac: true)
+                        }
                     }
                 } header: {
                     sectionHeader(SectionHeader("In messages", count: hits.isEmpty ? nil : hits.count))
@@ -256,30 +399,33 @@ struct ThreadsRootView: View {
     }
 
     private func searchAfterPause() async {
-        guard let client = app.threadsClient, query.threadsTrimmed != nil else {
+        let sources = app.threadsSources
+        guard !sources.isEmpty, query.threadsTrimmed != nil else {
             model.clearSearch()
             return
         }
-        // Wait for a pause in typing before asking the Mac.
+        // Wait for a pause in typing before asking the Macs.
         try? await Task.sleep(for: .milliseconds(350))
         guard !Task.isCancelled else { return }
-        await model.runSearch(query, using: client)
+        await model.runSearch(query, from: sources)
     }
 
     // MARK: Rows
 
-    private func row(_ thread: SessionSummary, snippet: [ThreadSnippetPart]? = nil, showsPin: Bool = true) -> some View {
+    /// - Parameter namingMac: names the row's Mac, where several are paired and the
+    ///   row is not under its Mac's heading (search results).
+    private func row(_ thread: SessionSummary, snippet: [ThreadSnippetPart]? = nil, showsPin: Bool = true, namingMac: Bool = false) -> some View {
         let isBusy = model.isBusy(thread)
         return Button {
             open(thread)
         } label: {
             ThreadRow(
                 thread: thread, isWorking: app.threadsIsWorking(thread),
-                botName: botName(for: thread), snippet: snippet, showsPin: showsPin)
+                botName: botName(for: thread), macName: namingMac ? macName(for: thread) : nil, snippet: snippet, showsPin: showsPin)
         }
         // The thread showing in the detail column. A new thread has no row until its
         // first message creates it on the Mac; from then on its row is marked too.
-        .hermesSelectedRow(opened?.chat.storedSessionID == thread.id)
+        .hermesSelectedRow(isOpen(thread))
         .hermesListRow()
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             pinButton(thread).tint(.hermesAccent)
@@ -296,7 +442,7 @@ struct ThreadsRootView: View {
             renameButton(thread)
             archiveButton(thread)
             Button {
-                perform { client in await model.setUnread(thread, to: !thread.unread, using: client) }
+                perform(on: thread) { client in await model.setUnread(thread, to: !thread.unread, using: client) }
             } label: {
                 Label(thread.unread ? "Mark as read" : "Mark as unread", systemImage: thread.unread ? "envelope.open" : "envelope.badge")
             }
@@ -306,7 +452,7 @@ struct ThreadsRootView: View {
         // On the row itself, so the question appears next to the thread it is about.
         .confirmationDialog("Delete “\(thread.displayTitle)”?", isPresented: isDeleting(thread), titleVisibility: .visible) {
             Button("Delete thread", role: .destructive) {
-                perform { client in await model.delete(thread, using: client) }
+                perform(on: thread) { client in await model.delete(thread, using: client) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -317,7 +463,7 @@ struct ThreadsRootView: View {
 
     private func pinButton(_ thread: SessionSummary) -> some View {
         Button {
-            perform { client in await model.setPinned(thread, to: !thread.pinned, using: client) }
+            perform(on: thread) { client in await model.setPinned(thread, to: !thread.pinned, using: client) }
         } label: {
             Label(thread.pinned ? "Unpin" : "Pin", systemImage: thread.pinned ? "pin.slash" : "pin")
         }
@@ -325,7 +471,7 @@ struct ThreadsRootView: View {
 
     private func archiveButton(_ thread: SessionSummary) -> some View {
         Button {
-            perform { client in await model.setArchived(thread, to: !thread.archived, using: client) }
+            perform(on: thread) { client in await model.setArchived(thread, to: !thread.archived, using: client) }
         } label: {
             Label(thread.archived ? "Unarchive" : "Archive", systemImage: thread.archived ? "tray.and.arrow.up" : "archivebox")
         }
@@ -343,8 +489,21 @@ struct ThreadsRootView: View {
         #if DEBUG
         if ThreadsDebug.usesSampleList { return thread.profile?.capitalized }
         #endif
-        guard app.threadsHasSeveralBots, let profile = thread.profile else { return nil }
-        return app.profiles.first { $0.name == profile }?.title ?? profile
+        return app.threadsBotName(for: thread)
+    }
+
+    private func macName(for thread: SessionSummary) -> String? {
+        let macs = app.threadsMacs
+        guard macs.count > 1 else { return nil }
+        let id = thread.instanceID ?? macs.first?.id
+        return macs.first { $0.id == id }?.name
+    }
+
+    /// The thread is the one open beside the list.
+    private func isOpen(_ thread: SessionSummary) -> Bool {
+        guard let opened, opened.chat.storedSessionID == thread.id else { return false }
+        let active = app.threadsMacs.first?.id
+        return (opened.instanceID ?? active) == (thread.instanceID ?? active)
     }
 
     // MARK: Toolbar
@@ -397,7 +556,22 @@ struct ThreadsRootView: View {
     }
 
     @ViewBuilder private var composeButton: some View {
-        if app.threadsHasSeveralBots {
+        if app.threadsHasSeveralMacs {
+            // More than one Mac: ask which one (and which bot there) the thread is on.
+            let targets = app.threadsComposeTargets
+            Menu {
+                ForEach(app.threadsMacs.filter(\.canStartThreads)) { mac in
+                    Section(mac.isActive ? "On \(mac.name) (in use)" : "On \(mac.name)") {
+                        ForEach(targets.filter { $0.instanceID == mac.id }) { target in
+                            Button(target.botName ?? "New thread") { startNewThread(profile: target.profile, instanceID: target.instanceID) }
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "square.and.pencil")
+            }
+            .accessibilityLabel("New thread")
+        } else if app.threadsHasSeveralBots {
             // More than one bot: ask which one the new thread is with.
             Menu {
                 Section("New thread with") {
@@ -444,18 +618,19 @@ struct ThreadsRootView: View {
     // MARK: Actions
 
     private func reload(refreshingCounts: Bool = false) async {
-        guard let client = app.threadsClient else { return }
+        let sources = app.threadsSources
+        guard !sources.isEmpty else { return }
         #if DEBUG
         if ThreadsDebug.usesSampleList { return }
         #endif
-        async let counts: Void = model.refreshSourceCounts(using: client, force: refreshingCounts)
-        await model.reload(using: client)
+        async let counts: Void = model.refreshSourceCounts(from: sources, force: refreshingCounts)
+        await model.reload(from: sources)
         await counts
     }
 
-    /// Runs an edit against the paired Mac.
-    private func perform(_ action: @escaping @MainActor (HermesClient) async -> Void) {
-        guard let client = app.threadsClient else { return }
+    /// Runs an edit against the Mac `thread` is on.
+    private func perform(on thread: SessionSummary, _ action: @escaping @MainActor (HermesClient) async -> Void) {
+        guard let client = app.threadsClient(for: thread) else { return }
         Task { await action(client) }
     }
 
@@ -466,7 +641,7 @@ struct ThreadsRootView: View {
         }
         show(chat)
         if markingRead, thread.unread {
-            perform { client in await model.setUnread(thread, to: false, using: client, reportingFailure: false) }
+            perform(on: thread) { client in await model.setUnread(thread, to: false, using: client, reportingFailure: false) }
         }
     }
 
@@ -475,18 +650,19 @@ struct ThreadsRootView: View {
         open(thread)
     }
 
-    private func startNewThread(profile: String?) {
-        guard let chat = app.threadsNewChat(profile: profile) else {
+    /// A new thread on the Mac `instanceID` names (the active one by default).
+    private func startNewThread(profile: String?, instanceID: UUID? = nil) {
+        guard let chat = app.threadsNewChat(profile: profile, instanceID: instanceID) else {
             model.actionFailure = .init(title: "Couldn’t start a thread", message: HermesError.notConnected.localizedDescription)
             return
         }
-        show(ThreadsOpenedChat(chat: chat, summary: nil))
+        show(chat)
     }
 
     /// The detail column's placeholder asked for a new thread.
     private func startRequestedThread() {
         guard let request = ThreadsCompose.shared.take() else { return }
-        startNewThread(profile: request.profile)
+        startNewThread(profile: request.profile, instanceID: request.instanceID)
     }
 
     /// Puts a thread on screen.
@@ -543,7 +719,7 @@ struct ThreadsRootView: View {
     private func commitRename() {
         guard let thread = renaming else { return }
         let title = renameText
-        perform { client in await model.rename(thread, to: title, using: client) }
+        perform(on: thread) { client in await model.rename(thread, to: title, using: client) }
     }
 
     private var isRenaming: Binding<Bool> {
@@ -552,9 +728,9 @@ struct ThreadsRootView: View {
 
     private func isDeleting(_ thread: SessionSummary) -> Binding<Bool> {
         Binding(
-            get: { deleting?.id == thread.id },
+            get: { deleting?.isSameThread(as: thread) == true },
             set: { isPresented in
-                if !isPresented, deleting?.id == thread.id { deleting = nil }
+                if !isPresented, deleting?.isSameThread(as: thread) == true { deleting = nil }
             })
     }
 
@@ -588,6 +764,8 @@ struct ThreadsOpenedChat: Identifiable, Hashable {
     let chat: ChatSession
     /// The list row, or nil for a thread that does not exist on the Mac yet.
     let summary: SessionSummary?
+    /// The Mac the thread is on; nil for the active one (or a made-up install).
+    var instanceID: UUID?
 
     var id: UUID { chat.id }
 
@@ -635,6 +813,16 @@ extension ThreadsRootView {
         case "sample":
             if parts.dropFirst().first == "showcase" {
                 openShowcaseThread(parts.dropFirst(2).first)
+            } else if argument == "instances" {
+                // Made-up rows on both made-up Macs (`DebugInstances`); the offline one's are not shown.
+                let threads = ThreadsSamples.threadsOnTwoMacs
+                var content = ThreadListModel.Content(filter: model.filter)
+                content.threads = threads
+                for id in [DebugInstances.studioID, DebugInstances.laptopID] {
+                    let count = threads.count(where: { $0.instanceID == id })
+                    content.pages[id] = .init(total: count, nextOffset: count)
+                }
+                model.threads.set(content)
             } else if argument == "list" || argument == "empty" {
                 model.threads.set(.init(
                     filter: model.filter, threads: argument == "list" ? ThreadsSamples.threads : [],

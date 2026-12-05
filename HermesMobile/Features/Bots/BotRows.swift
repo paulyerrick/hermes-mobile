@@ -84,7 +84,8 @@ struct BotIdentityBlock: View {
     }
 }
 
-/// One bot in the root list: who it is, and whether it is running.
+/// One bot in the root list: its face, who it is, whether it is running, and
+/// where its Bot Chat has got to (with whether it is busy or wants a look).
 struct BotRow: View {
     let bot: BotProfile
     /// The only bot there is, in a list with its overview beside it: a name
@@ -101,7 +102,122 @@ struct BotRow: View {
     }
 
     var body: some View {
-        BotIdentityBlock(bot: bot, isLarge: isOnly, showsModel: !isOnly, descriptionLineLimit: isOnly ? 0 : 2, status: words)
+        let entry = store.rosterEntry(for: bot.name)
+        HStack(alignment: .top, spacing: Spacing.md) {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                BotAvatar(bot: bot, size: isOnly ? 48 : 40, isWorking: entry?.activity(now: context.date).isWorking ?? false)
+            }
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                BotIdentityBlock(
+                    bot: bot, isLarge: isOnly, showsModel: !isOnly,
+                    descriptionLineLimit: isOnly || entry?.canonicalChat != nil ? 0 : 2, status: words)
+                // An only bot's Bot Chat has a row of its own under this one.
+                if !isOnly { BotChatLine(botName: bot.name) }
+            }
+        }
+    }
+}
+
+/// Under a bot's name: what needs a look, what it is busy with, and the last
+/// thing said in its Bot Chat, with when. Shows nothing when the roster has
+/// nothing to say (the live link is down, or the bot is new).
+struct BotChatLine: View {
+    let botName: String
+    /// How many lines of the last message to show.
+    var previewLines = 2
+
+    @Environment(BotsStore.self) private var store
+
+    var body: some View {
+        let entry = store.rosterEntry(for: botName)
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let activity = entry?.activity(now: context.date)
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                if let attention = store.attention(for: botName) {
+                    Label(attention.title, systemImage: "exclamationmark.triangle.fill")
+                        .font(.hermesFootnote)
+                        .foregroundStyle(.hermesWarn)
+                }
+                if activity?.isWorking == true {
+                    StatusDot(.busy, label: "Working on a task")
+                } else if activity?.isActiveNow == true {
+                    StatusDot(.ok, label: "Active now")
+                }
+                if let chat = entry?.canonicalChat, let preview = BotWording.clean(chat.preview) {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                        Text(preview)
+                            .font(.hermesSubheadline)
+                            .foregroundStyle(.hermesInkSecondary)
+                            .lineLimit(previewLines)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let when = chat.lastActive {
+                            Text(RelativeTimeText.string(for: when, relativeTo: context.date, style: .compact))
+                                .font(.hermesFootnote)
+                                .foregroundStyle(.hermesInkTertiary)
+                                .fixedSize()
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Last in its Bot Chat: \(preview)")
+                }
+            }
+        }
+    }
+}
+
+/// The round button on a bot's row that goes straight to its Bot Chat.
+struct BotChatButton: View {
+    let botName: String
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                .font(.hermesSubheadline.weight(.semibold))
+                .foregroundStyle(.hermesAccent)
+                .frame(width: 36, height: 36)
+                .background(.hermesAccentSoft, in: Circle())
+                .frame(minWidth: Layout.minTapTarget, minHeight: Layout.minTapTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Chat with \(botName)")
+    }
+}
+
+/// A bot in the root list: the row opens the bot, the button beside it its Bot
+/// Chat. Marked while either of the two is open beside the list.
+struct BotRosterRow: View {
+    let bot: BotProfile
+    let displayName: String
+    var isOpen: Bool
+    let openBot: () -> Void
+    let openChat: () -> Void
+
+    @Environment(\.showsDetailColumn) private var showsDetailColumn
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Spacing.xs) {
+            Button(action: openBot) {
+                BotRow(bot: bot)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            BotChatButton(botName: displayName, open: openChat)
+            if !showsDetailColumn {
+                Button(action: openBot) {
+                    Image(systemName: "chevron.right")
+                        .font(.hermesFootnote.weight(.semibold))
+                        .foregroundStyle(.hermesInkTertiary)
+                        .frame(minHeight: Layout.minTapTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+            }
+        }
+        .hermesSelectedRow(isOpen)
     }
 }
 
@@ -352,6 +468,76 @@ struct BotHelpersRow: View {
         case (1, false): "1 working right now"
         case (let count, true): "\(count) working. New ones are paused"
         case (let count, false): "\(count) working right now"
+        }
+    }
+}
+
+/// One of a bot's scheduled jobs: what it is called, when it runs, and when it
+/// runs next (or that it is paused). Read-only; the Automations tab changes them.
+struct BotRoutineRow: View {
+    let job: CronJob
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let outcome = job.outcome
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
+                    Text(BotRoutines.title(of: job))
+                        .font(.hermesBody)
+                        .foregroundStyle(job.isPaused ? .hermesInkSecondary : .hermesInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if job.isPaused {
+                        StatusDot(.idle, label: "Paused")
+                            .fixedSize()
+                    } else if outcome.needsAttention {
+                        StatusDot(outcome.status, label: outcome.kind == .failed ? "Failed" : "Not delivered")
+                            .fixedSize()
+                    }
+                }
+                Text(job.schedulePhrase())
+                    .font(.hermesFootnote)
+                    .foregroundStyle(.hermesInkSecondary)
+                if !job.isPaused, let next = job.nextRunAt {
+                    Text("Next \(RelativeTimeText.string(for: next, relativeTo: context.date, style: .long))")
+                        .font(.hermesFootnote)
+                        .foregroundStyle(.hermesInkTertiary)
+                        .monospacedDigit()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// One of a bot's other conversations: its title, the last thing said, and when.
+struct BotRecentChatRow: View {
+    let session: SessionSummary
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
+                    Text(session.displayTitle)
+                        .font(.hermesBody)
+                        .foregroundStyle(.hermesInk)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let when = session.sortDate {
+                        Text(RelativeTimeText.string(for: when, relativeTo: context.date, style: .compact))
+                            .font(.hermesFootnote)
+                            .foregroundStyle(.hermesInkTertiary)
+                            .fixedSize()
+                    }
+                }
+                if let preview = BotWording.clean(session.preview) {
+                    Text(preview)
+                        .font(.hermesFootnote)
+                        .foregroundStyle(.hermesInkSecondary)
+                        .lineLimit(2)
+                }
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 }

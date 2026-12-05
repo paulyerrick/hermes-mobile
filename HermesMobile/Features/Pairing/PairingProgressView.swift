@@ -2,11 +2,14 @@ import HermesKit
 import SwiftUI
 
 /// The connection test, in its three outcomes: checking, failed, connected.
-/// Used full-screen while unpaired and inside a sheet when re-pairing.
+/// Used full-screen while unpaired, and inside a sheet when a Mac is paired while
+/// others already are.
 struct PairingProgressView: View {
     let pairing: PairingModel
-    /// When re-pairing: the name of the Mac this connection would replace.
-    var replacing: String?
+    /// While other Macs are paired: the name of the paired Mac a connection is
+    /// a new pairing of (it takes that Mac's place), or nil for a Mac that is
+    /// added beside them. Nil itself while nothing is paired yet.
+    var pairedAlready: ((HermesConnection) -> String?)?
     /// Start over with the scanner (the code itself is the problem).
     let onScanAgain: () -> Void
     /// The user accepted a verified connection.
@@ -144,8 +147,13 @@ struct PairingProgressView: View {
                     Hairline()
                 }
                 .padding(.top, Spacing.sm)
-                if let replacing, replacing != success.connection.name {
-                    InlineBanner(.info, "This replaces \(replacing)", message: "This iPhone connects to one Mac at a time.")
+                if let pairedAlready {
+                    if let name = pairedAlready(success.connection) {
+                        InlineBanner(.info, "\(name) is already paired", message: "Continuing renews its pairing with this code.")
+                    } else {
+                        InlineBanner(
+                            .info, "Adds a Mac", message: "Its threads show up beside your other Macs’, and it becomes the Mac in use. You can switch in System.")
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

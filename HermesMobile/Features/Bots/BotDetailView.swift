@@ -24,6 +24,9 @@ struct BotDetailView: View {
     @State private var headingIsOffscreen = false
     /// The screen opened from inside this one.
     @State private var opened: BotsRoute?
+    @State private var isEditing = false
+    /// What a launch route asked the edit form to do once it is up.
+    @State private var editLaunch: BotsLaunch.Action?
 
     private var displayName: String {
         store.bot(named: botName).map { BotWording.name($0, agentName: app.agentName) } ?? "Bot"
@@ -52,6 +55,13 @@ struct BotDetailView: View {
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Edit") {
+                    editLaunch = nil
+                    isEditing = true
+                }
+                .disabled(store.bot(named: botName) == nil)
+            }
             // Stands in for the bar's title while the heading is in view.
             // Without a heading the bar keeps its own title, placed by the system.
             if showsHeading {
@@ -67,13 +77,28 @@ struct BotDetailView: View {
             }
         }
         .navigationDestination(item: $opened) { BotsDestination(route: $0, store: store) }
+        .sheet(isPresented: $isEditing) {
+            BotEditSheet(botName: botName, launch: editLaunch)
+                .environment(store)
+        }
         .task(id: app.changes(.platforms)) { await reload(everything: !isOverviewBesideList) }
+        .task(id: app.changes(.sessions)) { await store.reloadRecentChats(of: botName) }
+        .task {
+            if store.routines.value == nil, !store.routines.isLoading { await store.reloadRoutines() }
+        }
         .task(id: app.isConnected) {
             // The skills breakdown comes over the live socket, which can connect after the first load.
             if app.isConnected, store.setup(for: botName).value == nil { await store.reloadSetup(of: botName) }
         }
         .task {
-            guard !isOverviewBesideList, let next = BotsLaunch.takeNext(from: .detail, bot: botName) else { return }
+            guard !isOverviewBesideList else { return }
+            if let action = BotsLaunch.take([.edit, .models, .skills, .tools, .confirmModel, .runSave], on: .detail) {
+                await BotsLaunch.settle()
+                editLaunch = action
+                isEditing = true
+                return
+            }
+            guard let next = BotsLaunch.takeNext(from: .detail, bot: botName) else { return }
             await BotsLaunch.settle()
             opened = next
         }
@@ -84,9 +109,23 @@ struct BotDetailView: View {
             List {
                 Section {
                     if showsHeading || BotIdentityBlock.hasWords(about: bot, amongSeveral: store.hasSeveralBots) {
-                        BotIdentityBlock(bot: bot, isLarge: true, showsName: showsHeading, showsModel: false)
+                        HStack(alignment: .top, spacing: Spacing.md) {
+                            if showsHeading { BotAvatar(bot: bot, size: 56) }
+                            BotIdentityBlock(bot: bot, isLarge: true, showsName: showsHeading, showsModel: false)
+                        }
+                        .botListRow()
+                        .listRowSeparator(.hidden)
+                    }
+                    // The bot's own conversation leads: talking to it is what
+                    // the screen is most often opened for. Beside the list an
+                    // only bot's Bot Chat has a row of its own there.
+                    if !isOverviewBesideList {
+                        BotChatCallout(
+                            botName: botName, displayName: BotWording.name(bot, agentName: app.agentName),
+                            openChat: { opened = .botChat(botName) })
                             .botListRow()
                             .listRowSeparator(.hidden)
+                            .id("chat")
                     }
                     // State and controls come first: on a short screen they
                     // must not wait below the details of the model.
@@ -96,6 +135,8 @@ struct BotDetailView: View {
                         .id("service")
                 }
                 runsOn(bot)
+                otherChats(bot)
+                routinesSection
                 if showsPersona { personaSection(bot) }
                 if !showsDetailColumn { channelsSection(bot) }
                 shortcuts
@@ -126,9 +167,77 @@ struct BotDetailView: View {
                 KeyValueRow("Name on the Mac", value: bot.name, monospaced: true)
                     .botListRow()
             }
-            BotFootnoteRow("The model and skills are changed in Hermes on your Mac.")
+            BotFootnoteRow("Change the model, skills and tools with Edit.")
         }
     }
+
+    // MARK: Other chats
+
+    /// A new side chat, and the bot's latest conversations besides its Bot Chat.
+    private func otherChats(_ bot: BotProfile) -> some View {
+        let name = BotWording.name(bot, agentName: app.agentName)
+        let recent = store.recentChats(for: botName)
+        return BotSection("Other chats", id: "recent") {
+            Button {
+                opened = .newChat(bot: botName, id: UUID())
+            } label: {
+                BotShortcutRow(title: "New chat with \(name)", detail: "A separate thread. The Bot Chat stays as it is.", symbol: "square.and.pencil")
+            }
+            .buttonStyle(.plain)
+            .botListRow()
+            if let sessions = recent.value {
+                ForEach(sessions) { session in
+                    BotOpenRow {
+                        opened = .thread(bot: botName, session: session)
+                    } label: {
+                        BotRecentChatRow(session: session)
+                    }
+                    .botListRow()
+                }
+            } else if let error = recent.error {
+                InlineBanner(.warning, "Couldn’t load its chats", message: error.localizedDescription, actionTitle: "Try again") {
+                    Task { await store.reloadRecentChats(of: botName) }
+                }
+                .botListRow()
+                .listRowSeparator(.hidden)
+            }
+        }
+    }
+
+    // MARK: Routines
+
+    @ViewBuilder private var routinesSection: some View {
+        let jobs = store.routines(for: botName)
+        BotSection("Routines", count: jobs?.count, id: "routines") {
+            BotSectionLoad(
+                loader: store.routines, loadingLabel: "Checking routines…", failureTitle: "Couldn’t load routines",
+                retry: { await store.reloadRoutines() }
+            ) { all in
+                let mine = BotRoutines.jobs(for: botName, in: all)
+                if mine.isEmpty {
+                    Text("No scheduled jobs run as this bot.")
+                        .font(.hermesSubheadline)
+                        .foregroundStyle(.hermesInkSecondary)
+                        .botListRow()
+                }
+                ForEach(mine.prefix(Self.routinesShown)) { job in
+                    BotRoutineRow(job: job)
+                        .botListRow()
+                }
+                Button {
+                    app.selectedTab = .automations
+                } label: {
+                    BotShortcutRow(
+                        title: mine.count > Self.routinesShown ? "All \(mine.count) in Automations" : "Open Automations",
+                        detail: "Pause, run, create or delete them there", symbol: "arrow.up.forward")
+                }
+                .buttonStyle(.plain)
+                .botListRow()
+            }
+        }
+    }
+
+    private static let routinesShown = 6
 
     // MARK: Persona
 
@@ -213,8 +322,9 @@ struct BotDetailView: View {
     private func reload(everything: Bool = true) async {
         async let setup: Void = store.reloadSetup(of: botName)
         async let persona: Void = showsPersona ? store.reloadPersona(of: botName) : ()
+        async let recent: Void = store.reloadRecentChats(of: botName)
         if everything { await store.reloadBot(botName) }
-        _ = await (setup, persona)
+        _ = await (setup, persona, recent)
     }
 }
 

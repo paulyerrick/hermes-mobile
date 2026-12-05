@@ -10,7 +10,7 @@ It is laid out for the **iPhone Duo**. Closed, on the outer display, each tab is
 
 | Tab | What it does |
 |---|---|
-| **Threads** | Every conversation, wherever it started (Telegram, the desktop app, the terminal, webhooks, scheduled jobs). Search titles and message text, filter by origin, pin, archive, rename, delete. Open a thread to read it, send a message (with photos and files from the **+** button, or dragged in from another app such as Photos beside it on the open Duo), watch the reply stream, stop it, and answer approval prompts. Scheduled-job runs are hidden by default; the filter menu shows them. |
+| **Threads** | Every conversation, on every paired Mac, wherever it started (Telegram, the desktop app, the terminal, webhooks, scheduled jobs). Search titles and message text, filter by origin, pin, archive, rename, delete. Open a thread to read it, send a message (with photos and files from the **+** button, or dragged in from another app such as Photos beside it on the open Duo), watch the reply stream, stop it, and answer approval prompts. Scheduled-job runs are hidden by default; the filter menu shows them. |
 | **Bots** | Each bot (Hermes profile): model, persona, whether it is running. Start, stop and restart its service. Channels (Telegram and any others you connect) with their live state. Access requests. Pause new sub-agents. |
 | **Automations** | Scheduled jobs in plain language ("Mon–Thu at 10:00 AM, 1:00 PM and 4:00 PM"), next run, last result, delivery failures with the reason. Pause, resume, run now, create, delete. Run history opens as threads. Webhooks. |
 | **Brain** | What Hermes knows about you, its own notes, its skills (including the ones it taught itself) and its outside tool connections. Edit or forget a memory, switch skills on and off. |
@@ -48,6 +48,12 @@ Hermes Desktop does not hand out a pairing code for client apps, so this project
 
 That creates an access token, starts a small background service (`hermes serve`, bound to this Mac's Tailscale address on port 9797), and opens a page with a QR code. In the app, tap **Scan pairing code** and point the phone at it. Tailscale has to be connected on the phone.
 
+### More than one Mac
+
+The phone can be paired with several Macs, each running its own Hermes. Run the same `./mac/hermes-mobile pair` on the other Mac, then in the app go to **System → Macs → Add another Mac** (or just open that Mac's pairing link) and scan its code. A new Mac is added beside the ones already paired; a code from a Mac that is already paired (an address in common, or the same Hermes install) renews that Mac's pairing instead of adding it twice.
+
+Every paired Mac keeps its own connection. One of them is the Mac **in use**: Bots, Automations, Brain and System show that one, and new threads start there unless you pick another. The Threads tab lists threads from every Mac that answers, in a part per Mac; a Mac that is offline says so in one line. With more than one Mac paired, the connection badge at the top of every tab names the Mac in use and switches to another. System lists every Mac with its status, address and version; tap one to use it, or remove it from the phone from its menu.
+
 Other commands:
 
 | Command | What it does |
@@ -76,7 +82,8 @@ The code is a key to Hermes on this Mac: whoever holds it can read your threads 
 ```
 HermesMobile.xcodeproj      one iOS app target, iOS 18+, Swift 6
 HermesMobile/
-  App/                      AppModel (pairing, connection, live socket), Loader, tab shell,
+  App/                      AppModel (paired Macs, which one is in use), HermesInstance (one Mac's
+                            connection and live socket), Loader, tab shell,
                             ColumnLayout (the one-or-two-column container every tab sits in)
   Design/                   colors, type, layout, shared components, MarkdownText
   Features/

@@ -22,12 +22,12 @@ struct RootView: View {
         .onOpenURL { url in
             pairing.submit(url.absoluteString)
         }
-        // A pairing link opened while already paired: test it in a sheet, and
-        // only replace the current Mac once the new one has answered.
+        // A pairing link opened while already paired: test it in a sheet, and only
+        // add the Mac (or renew the pairing of one already paired) once it has answered.
         .sheet(isPresented: rePairingIsPresented) {
             PairingProgressView(
                 pairing: pairing,
-                replacing: app.connection?.name,
+                pairedAlready: app.pairedMacName(matching:),
                 onScanAgain: { pairing.reset() },
                 onFinish: { success in
                     app.completePairing(success)

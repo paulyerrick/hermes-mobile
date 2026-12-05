@@ -38,6 +38,10 @@ public struct SessionSummary: Decodable, Sendable, Hashable, Identifiable {
     /// Optimistic-concurrency counter that session edits must echo.
     public var runtimeRevision: Int?
     public var runtimeGeneration: Int?
+    /// The paired Hermes instance (Mac) the app got this row from. Never sent by
+    /// the backend: the app sets it when it lists threads from several Macs. Nil
+    /// means the one in use.
+    public var instanceID: UUID?
 
     /// The title to show: the stored title, else the chat name, else the preview, else "Untitled".
     public var displayTitle: String {
@@ -57,7 +61,8 @@ public struct SessionSummary: Decodable, Sendable, Hashable, Identifiable {
         inputTokens: Int = 0, outputTokens: Int = 0, estimatedCostUSD: Double? = nil, workingDirectory: String? = nil,
         parentSessionID: String? = nil, archived: Bool = false, pinned: Bool = false, hidden: Bool = false,
         unread: Bool = false, isActive: Bool = false, displayName: String? = nil, chatType: String? = nil,
-        lastActivityDescription: String? = nil, runtimeRevision: Int? = nil, runtimeGeneration: Int? = nil
+        lastActivityDescription: String? = nil, runtimeRevision: Int? = nil, runtimeGeneration: Int? = nil,
+        instanceID: UUID? = nil
     ) {
         self.id = id
         self.source = source
@@ -87,6 +92,7 @@ public struct SessionSummary: Decodable, Sendable, Hashable, Identifiable {
         self.lastActivityDescription = lastActivityDescription
         self.runtimeRevision = runtimeRevision
         self.runtimeGeneration = runtimeGeneration
+        self.instanceID = instanceID
     }
 
     public init(from decoder: any Decoder) throws {
@@ -122,6 +128,14 @@ public struct SessionSummary: Decodable, Sendable, Hashable, Identifiable {
         lastActivityDescription = f.nonEmptyString("last_activity_description")
         runtimeRevision = f.int("runtime_revision")
         runtimeGeneration = f.int("runtime_generation")
+        instanceID = nil
+    }
+
+    /// This row, marked as coming from `instanceID`.
+    public func from(instance instanceID: UUID?) -> SessionSummary {
+        var row = self
+        row.instanceID = instanceID
+        return row
     }
 }
 

@@ -10,6 +10,40 @@ nonisolated enum BotsRoute: Hashable, Sendable {
     case persona(bot: String)
     case allChannels(bot: String)
     case channel(bot: String, id: String)
+    /// The bot's one permanent conversation.
+    case botChat(String)
+    /// A fresh side chat with the bot. `id` tells two of them apart.
+    case newChat(bot: String, id: UUID)
+    /// One of the bot's other conversations.
+    case thread(bot: String, session: SessionSummary)
+
+    /// The bot the screen belongs to, when it is one bot's.
+    var botName: String {
+        switch self {
+        case .bot(let name), .botChat(let name): name
+        case .persona(let bot), .allChannels(let bot), .channel(let bot, _), .newChat(let bot, _), .thread(let bot, _): bot
+        }
+    }
+}
+
+/// What came of making a new bot.
+nonisolated struct BotCreation: Sendable, Hashable {
+    /// Its name on the Mac.
+    var name: String
+    /// Things Hermes said went less than perfectly while setting it up.
+    var warnings: [String] = []
+    /// True when the Mac has no model this bot can run yet, so it was not asked
+    /// to introduce itself (that would only fail).
+    var needsModel = false
+    /// Hermes's own words about the missing model.
+    var needsModelDetail: String?
+    /// False when its title could not be saved (it can be set again from Edit).
+    var titleSaved = true
+}
+
+/// How the attention marker on a bot's row reads.
+nonisolated struct BotAttention: Sendable, Hashable {
+    var title: String
 }
 
 /// What the Mac reports about one bot's background service.

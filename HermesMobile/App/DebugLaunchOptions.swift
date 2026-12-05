@@ -34,6 +34,12 @@ nonisolated enum DebugLaunchOptions {
         UserDefaults.standard.string(forKey: "debugPairingLink")
     }
 
+    /// `-debugInstances sample` (or `sample-online`, `sample-twins`): two made-up
+    /// Macs in place of the paired ones, on every tab. See `DebugInstances`.
+    static var instances: String? {
+        UserDefaults.standard.string(forKey: "debugInstances")
+    }
+
     /// `-debugTab bots`: start on that tab (`threads`, `bots`, `automations`,
     /// `brain`, `system`).
     static var tab: AppTab? {

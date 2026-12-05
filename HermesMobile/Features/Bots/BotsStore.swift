@@ -16,6 +16,12 @@ final class BotsStore {
     let bots = Loader<[BotProfile]>()
     let requests = Loader<[BotAccessRequest]>()
     let helpers = Loader<BotHelpersStatus>()
+    /// Bot Mode's view of the bots (Bot Chat previews, workers). Socket only:
+    /// while it is down the rows show what the REST list has.
+    let roster = Loader<BotRoster>()
+    /// Every scheduled job; each bot's screen picks its own out.
+    let routines = Loader<[CronJob]>()
+    let models = Loader<BotModelCatalog>()
 
     // Per-bot state, keyed by the bot's name. The dictionaries are not observed
     // (the loaders inside them are), so reading one from a view body can create
@@ -25,6 +31,18 @@ final class BotsStore {
     @ObservationIgnored private var setupLoaders: [String: Loader<BotSetup>] = [:]
     @ObservationIgnored private var personaLoaders: [String: Loader<SoulDocument>] = [:]
     @ObservationIgnored private var services: [String: BotServiceController] = [:]
+    @ObservationIgnored private var avatarLoaders: [String: Loader<Data>] = [:]
+    @ObservationIgnored private var recentLoaders: [String: Loader<[SessionSummary]>] = [:]
+    @ObservationIgnored private var describeLoaders: [String: Loader<BotDescription>] = [:]
+    /// Bot Chat lookups under way, so two taps never make two chats.
+    @ObservationIgnored private var chatOpenings: [String: Task<BotChatHandle, any Error>] = [:]
+    /// Bots just created here, whose Bot Chat should open with their introduction.
+    @ObservationIgnored private var pendingIntroductions: Set<String> = []
+    /// The Bot Chats found lately. A screen that is rebuilt (the device opened or
+    /// closed) reuses its answer instead of looking the chat up again.
+    @ObservationIgnored private var foundChats: [String: (handle: BotChatHandle, at: Date)] = [:]
+    /// Side chats opened from a bot's screen, kept while their screen may come back.
+    @ObservationIgnored private var sideChats: [UUID: ChatSession] = [:]
 
     // What is in flight, and what the last action on each section came to.
     private(set) var busyRequests: Set<String> = []
@@ -72,6 +90,38 @@ final class BotsStore {
 
     func persona(for bot: String) -> Loader<SoulDocument> {
         loader(in: &personaLoaders, for: bot)
+    }
+
+    func rosterEntry(for bot: String) -> BotRosterEntry? {
+        roster.value?.entry(named: bot)
+    }
+
+    func avatar(for bot: String) -> Loader<Data> {
+        loader(in: &avatarLoaders, for: bot)
+    }
+
+    func recentChats(for bot: String) -> Loader<[SessionSummary]> {
+        loader(in: &recentLoaders, for: bot)
+    }
+
+    func description(for bot: String) -> Loader<BotDescription> {
+        loader(in: &describeLoaders, for: bot)
+    }
+
+    /// The bot's scheduled jobs, once the jobs have loaded.
+    func routines(for bot: String) -> [CronJob]? {
+        routines.value.map { BotRoutines.jobs(for: bot, in: $0) }
+    }
+
+    /// Something about the bot that wants the owner's eye: a channel in
+    /// trouble, or a service that failed to start. Nil when all is well.
+    func attention(for bot: String) -> BotAttention? {
+        if let status = serviceStatus(for: bot).value, status.state == "startup_failed" || status.state == "degraded" {
+            return BotAttention(title: status.state == "degraded" ? "Its service is having trouble" : "Its service failed to start")
+        }
+        let troubled = (channels(for: bot).value?.platforms ?? []).filter { $0.enabled && $0.hasProblem }
+        guard let first = troubled.first else { return nil }
+        return BotAttention(title: troubled.count == 1 ? "\(first.name) has a problem" : "\(troubled.count) channels have problems")
     }
 
     func channel(_ id: String, of bot: String) -> MessagingPlatform? {
@@ -131,7 +181,92 @@ final class BotsStore {
             }
             group.addTask { await self.reloadRequests() }
             group.addTask { await self.reloadHelpers() }
+            group.addTask { await self.reloadRoster() }
+            group.addTask { await self.reloadRoutines() }
         }
+    }
+
+    /// Bot Mode's roster. It comes over the live socket, which may be down; the
+    /// rows then do without previews.
+    func reloadRoster() async {
+        guard let backend else { return }
+        await run(roster) { try await backend.roster() }
+    }
+
+    func reloadRoutines() async {
+        guard let backend else { return }
+        await run(routines) { try await backend.routines() }
+    }
+
+    func reloadRecentChats(of bot: String) async {
+        guard let backend else { return }
+        await run(recentChats(for: bot)) { try await backend.recentChats(bot: bot) }
+    }
+
+    func reloadDescription(of bot: String) async {
+        guard let backend else { return }
+        await run(description(for: bot)) { try await backend.describe(bot: bot) }
+    }
+
+    func reloadModels() async {
+        guard let backend else { return }
+        await run(models) { try await backend.modelCatalog() }
+    }
+
+    /// Fetches the bot's picture once, when the roster says it has one.
+    func loadAvatarIfNeeded(of bot: String) async {
+        guard let backend, rosterEntry(for: bot)?.hasAvatar == true else { return }
+        let loader = avatar(for: bot)
+        guard loader.value == nil, !loader.isLoading, loader.error == nil else { return }
+        await run(loader) { try await backend.avatar(bot: bot) ?? Data() }
+    }
+
+    // MARK: Chats
+
+    /// Opens the bot's Bot Chat: finds it, or makes it when a lookup has
+    /// certainly found none. One lookup per bot at a time, so two taps (or a
+    /// screen that appears twice) never make two chats.
+    func openBotChat(_ bot: String) async throws -> BotChatHandle {
+        guard let backend else { throw HermesError.notConnected }
+        if let running = chatOpenings[bot] { return try await running.value }
+        if let found = foundChats[bot], Date().timeIntervalSince(found.at) < 60 {
+            var handle = found.handle
+            handle.needsKickoff = false
+            return handle
+        }
+        let introduces = pendingIntroductions.remove(bot) != nil
+        let task = Task { try await backend.botChat(bot: bot, kickoff: introduces) }
+        chatOpenings[bot] = task
+        defer { chatOpenings[bot] = nil }
+        do {
+            let handle = try await task.value
+            foundChats[bot] = (handle, Date())
+            Task { await self.reloadRoster() }
+            return handle
+        } catch {
+            // Not made: the next open may still introduce the bot.
+            if introduces { pendingIntroductions.insert(bot) }
+            throw error
+        }
+    }
+
+    /// The thread row to open a Bot Chat by.
+    func botChatSummary(_ handle: BotChatHandle, for name: String) -> SessionSummary {
+        SessionSummary(
+            id: handle.openID, title: BotChat.title, preview: handle.preview?.preview, profile: name,
+            isDefaultProfile: bot(named: name)?.isDefault ?? (name == "default"), startedAt: handle.preview?.startedAt,
+            lastActive: handle.preview?.lastActive, messageCount: handle.preview?.messageCount ?? 0, hidden: true,
+            // Attach on open, so a reply already being written shows as it streams.
+            isActive: true)
+    }
+
+    /// The controller for a side chat opened from a bot's screen. The same one
+    /// comes back for the same screen.
+    func sideChat(_ id: UUID, bot: String, app: AppModel) -> ChatSession? {
+        if let existing = sideChats[id] { return existing }
+        guard let made = backend?.newChatSession(bot: bot, app: app) else { return nil }
+        sideChats[id] = made
+        return made
     }
 
     /// One bot's own picture: whether it is running, its service and its channels.
@@ -140,7 +275,8 @@ final class BotsStore {
         async let list: Void = run(bots) { try await backend.bots() }
         async let service: Void = reloadServiceStatus(of: name)
         async let channels: Void = reloadChannels(of: name)
-        _ = await (list, service, channels)
+        async let roster: Void = reloadRoster()
+        _ = await (list, service, channels, roster)
     }
 
     func reloadChannels(of bot: String) async {
@@ -308,6 +444,60 @@ final class BotsStore {
             message: "\(channel) will be \(enabled ? "on" : "off") the next time the bot’s service restarts\(change.detail.map { " (\($0))" } ?? "").")
     }
 
+    // MARK: Editing and creating bots
+
+    /// Saves what the edit form changed: the title in Bot Mode's metadata, the
+    /// rest in one `profiles.configure`. A model Hermes warns about is held
+    /// back and comes back as a question; everything else is saved.
+    func saveEdits(of bot: String, title: String??, change: BotConfiguration) async throws -> BotEditOutcome {
+        guard let backend else { throw HermesError.notConnected }
+        var failed: [String] = []
+        if let title {
+            if try await !backend.setTitle(title, bot: bot) { failed.append("title") }
+        }
+        var confirmMessage: String?
+        if !change.isEmpty {
+            let result = try await backend.configure(bot: bot, change)
+            failed += result.failedSections.map(BotEditOutcome.sectionName)
+            if result.confirmRequired, change.model != nil {
+                confirmMessage = result.confirmMessage ?? "Hermes asks you to confirm this model before it is used."
+            }
+        }
+        await afterEditing(bot)
+        if let confirmMessage {
+            var model = BotConfiguration()
+            model.model = change.model
+            model.confirmsExpensiveModel = true
+            return .confirmModel(message: confirmMessage, change: model, failed: failed)
+        }
+        return failed.isEmpty ? .saved : .partly(failed: failed)
+    }
+
+    /// Pins the model the owner confirmed after Hermes warned about it.
+    func confirmModel(of bot: String, _ change: BotConfiguration) async throws -> Bool {
+        guard let backend else { throw HermesError.notConnected }
+        let result = try await backend.configure(bot: bot, change)
+        await afterEditing(bot)
+        return result.applied["model"] ?? false
+    }
+
+    private func afterEditing(_ bot: String) async {
+        async let list: Void = reloadBot(bot)
+        async let setup: Void = reloadSetup(of: bot)
+        async let described: Void = reloadDescription(of: bot)
+        _ = await (list, setup, described)
+    }
+
+    /// Makes a new bot. Its Bot Chat is made when it is first opened, with its
+    /// introduction when it has a model to answer with.
+    func create(_ draft: BotDraft) async throws -> BotCreation {
+        guard let backend else { throw HermesError.notConnected }
+        let creation = try await backend.create(draft)
+        if !creation.needsModel { pendingIntroductions.insert(creation.name) }
+        await reloadEverything()
+        return creation
+    }
+
     /// Saves the persona, refusing to overwrite one that changed since `original` was read.
     func savePersona(of bot: String, content: String, original: SoulDocument) async throws {
         guard let backend else { throw HermesError.notConnected }
@@ -345,6 +535,28 @@ extension BotsStore {
     }
 }
 #endif
+
+/// What came of saving a bot's edits.
+nonisolated enum BotEditOutcome: Sendable, Hashable {
+    case saved
+    /// Hermes refused these sections; the rest were saved.
+    case partly(failed: [String])
+    /// Everything but the model was saved (bar `failed`); Hermes wants the
+    /// owner to confirm the model first. `change` pins it once they do.
+    case confirmModel(message: String, change: BotConfiguration, failed: [String])
+
+    /// The words for a section of `profiles.configure`.
+    static func sectionName(_ key: String) -> String {
+        switch key {
+        case "ui_meta", "title": "title"
+        case "description": "description"
+        case "model": "model"
+        case "skills": "skills"
+        case "toolsets": "tools"
+        default: key
+        }
+    }
+}
 
 /// The persona on the Mac is no longer the one the editor started from.
 nonisolated struct BotPersonaConflict: LocalizedError {

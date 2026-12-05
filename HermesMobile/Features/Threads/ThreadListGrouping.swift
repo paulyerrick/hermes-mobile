@@ -43,6 +43,15 @@ nonisolated enum ThreadListGrouping {
         }
     }
 
+    /// Threads split by the Mac they came from, each Mac's in sections as above.
+    /// A row not marked with a Mac counts as `unmarked`'s (the active one).
+    static func sectionsByMac(
+        for threads: [SessionSummary], unmarked: UUID?, now: Date = .now, calendar: Calendar = .current
+    ) -> [UUID?: [ThreadListSection]] {
+        Dictionary(grouping: threads) { $0.instanceID ?? unmarked }
+            .mapValues { sections(for: $0, now: now, calendar: calendar) }
+    }
+
     static func group(for date: Date?, now: Date = .now, calendar: Calendar = .current) -> ThreadListGroup {
         guard let date else { return .earlier }
         let today = calendar.startOfDay(for: now)
@@ -50,6 +59,23 @@ nonisolated enum ThreadListGrouping {
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: today), date >= yesterday { return .yesterday }
         if let weekAgo = calendar.date(byAdding: .day, value: -7, to: today), date >= weekAgo { return .previousWeek }
         return .earlier
+    }
+}
+
+// MARK: - Identity
+
+/// A thread is one Mac's: two Macs could in principle use the same id.
+nonisolated struct ThreadKey: Hashable, Sendable {
+    var instanceID: UUID?
+    var id: String
+}
+
+extension SessionSummary {
+    nonisolated var threadKey: ThreadKey { ThreadKey(instanceID: instanceID, id: id) }
+
+    /// The same thread on the same Mac (any of its fields may have changed).
+    nonisolated func isSameThread(as other: SessionSummary) -> Bool {
+        id == other.id && instanceID == other.instanceID
     }
 }
 
@@ -71,6 +97,8 @@ nonisolated struct ThreadListFilter: Hashable, Sendable {
     var hidesScheduledRuns: Bool { source == nil && !includesScheduledRuns }
 
     func matches(_ thread: SessionSummary) -> Bool {
+        // Hermes's own bookkeeping threads (a bot's chat, say); the desktop app hides them too.
+        if thread.hidden { return false }
         if !includesArchived, thread.archived { return false }
         if let source { return ThreadSource(thread.source) == source }
         if !includesScheduledRuns, ThreadSource(thread.source) == .cron { return false }

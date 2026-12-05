@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 /// reply that is still streaming carries on when this screen goes away.
 struct ChatView: View {
     let chat: ChatSession
+    /// How the screen is used outside the Threads tab (a bot's Bot Chat, canned data).
+    let options: ChatViewOptions
 
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,13 +44,14 @@ struct ChatView: View {
     @State private var isTakingPhoto = false
     @State private var isDropTargeted = false
 
-    init(chat: ChatSession, summary: SessionSummary? = nil) {
+    init(chat: ChatSession, summary: SessionSummary? = nil, options: ChatViewOptions = ChatViewOptions()) {
         self.chat = chat
+        self.options = options
         _summary = State(initialValue: summary)
     }
 
     var body: some View {
-        ChatTranscriptArea(chat: chat, scroll: scroll, expanded: $expanded, agentName: app.threadsAgentName) { text in
+        ChatTranscriptArea(chat: chat, scroll: scroll, expanded: $expanded, agentName: agentName, isForeverChat: options.isForeverChat) { text in
             sheet = .selectText(text)
         }
         .safeAreaInset(edge: .top, spacing: 0) { bannerView }
@@ -133,7 +136,18 @@ struct ChatView: View {
     // MARK: Title and state
 
     private var title: String {
-        renamedTitle ?? chat.title.threadsTrimmed ?? summary?.displayTitle ?? "New thread"
+        options.title ?? renamedTitle ?? chat.title.threadsTrimmed ?? summary?.displayTitle ?? "New thread"
+    }
+
+    /// Who answers: the bot's own name on a Bot Chat, else the agent's.
+    private var agentName: String {
+        options.agentName ?? app.threadsAgentName
+    }
+
+    /// Rename, pin and archive: not for a conversation that must keep its title
+    /// (a Bot Chat is found by it), nor for canned data.
+    private var canEditThread: Bool {
+        chat.storedSessionID != nil && !options.isForeverChat && !options.isSample
     }
 
     /// The tab bar steps aside for a thread only where that gives the composer its
@@ -150,16 +164,18 @@ struct ChatView: View {
     }
 
     private var isOffline: Bool {
+        if options.isSample { return false }
         #if DEBUG
         if ThreadsDebug.has("offline") { return true }
         #endif
-        return !app.threadsIsConnected
+        return !app.threadsIsConnected(for: chat)
     }
 
     /// The owning bot's name, when there is more than one bot to tell apart.
     private var botName: String? {
         guard app.threadsHasSeveralBots, let profile = chat.profile ?? summary?.profile else { return nil }
-        return app.profiles.first { $0.name == profile }?.title ?? profile
+        let profiles = app.instance(app.instanceID(of: chat))?.profiles ?? app.profiles
+        return profiles.first { $0.name == profile }?.title ?? profile
     }
 
     /// The origin, when it is a messaging channel that will not see replies sent from here.
@@ -189,13 +205,13 @@ struct ChatView: View {
         VStack(spacing: 0) {
             if let approval = chat.pendingApproval {
                 prompt(tint: .hermesWarn) {
-                    ChatApprovalPanel(approval: approval, agentName: app.threadsAgentName, availableHeight: screenHeight) { choice in
+                    ChatApprovalPanel(approval: approval, agentName: agentName, availableHeight: screenHeight) { choice in
                         Task { await chat.answerApproval(choice) }
                     }
                 }
             } else if let clarify = chat.pendingClarify {
                 prompt(tint: .hermesAccent) {
-                    ChatClarifyPanel(request: clarify, agentName: app.threadsAgentName, availableHeight: screenHeight) { answers in
+                    ChatClarifyPanel(request: clarify, agentName: agentName, availableHeight: screenHeight) { answers in
                         Task { await chat.answerClarify(answers) }
                     } skip: {
                         Task { await chat.cancelClarify() }
@@ -241,7 +257,7 @@ struct ChatView: View {
                 text: $draft, attachments: attachments, preparing: preparing,
                 removeAttachment: { id in attachments.removeAll { $0.id == id } },
                 attach: attachActions,
-                isFocused: $composerFocused, placeholder: dynamicTypeSize.isAccessibilitySize ? "Message" : "Message \(app.threadsAgentName)",
+                isFocused: $composerFocused, placeholder: dynamicTypeSize.isAccessibilitySize ? "Message" : "Message \(agentName)",
                 isStreaming: chat.isStreaming,
                 canSend: !isOffline, send: send, stop: { Task { await chat.stop() } })
         }
@@ -261,7 +277,7 @@ struct ChatView: View {
     /// What Hermes is doing right now, in its own words when it has said.
     private var workingStatus: String? {
         guard chat.phase == .streaming else { return nil }
-        return chat.statusLine?.threadsTrimmed ?? "\(app.threadsAgentName) is working…"
+        return chat.statusLine?.threadsTrimmed ?? "\(agentName) is working…"
     }
 
     /// A failure that no message in the transcript already explains.
@@ -339,7 +355,7 @@ struct ChatView: View {
             .disabled(chat.items.isEmpty || isCopying)
 
             // A thread exists on the Mac only after its first message.
-            if chat.storedSessionID != nil {
+            if canEditThread {
                 Divider()
                 Button {
                     renameText = title
@@ -372,6 +388,7 @@ struct ChatView: View {
     // MARK: Actions
 
     private func start() async {
+        if options.isForeverChat { chat.keepsOneConversation = true }
         if let saved = ChatDrafts.draft(for: chat.id), draft.isEmpty { draft = saved }
         if attachments.isEmpty { attachments = ChatDrafts.attachments(for: chat.id) }
         if chat.hasLoaded {
@@ -438,7 +455,7 @@ struct ChatView: View {
     }
 
     private func refreshSummary() async {
-        guard let id = chat.storedSessionID, let client = app.threadsClient, !isUpdating else { return }
+        guard !options.isSample, let id = chat.storedSessionID, let client = app.threadsClient(for: chat), !isUpdating else { return }
         if let fresh = try? await client.session(id: id, profile: chat.profile), !isUpdating { summary = fresh }
     }
 
@@ -458,7 +475,7 @@ struct ChatView: View {
         _ changes: SessionChanges, couldNot verb: String, failureMessage: ((HermesError) -> String)? = nil,
         undo: (() -> Void)? = nil, change: (inout SessionSummary) -> Void
     ) {
-        guard let id = chat.storedSessionID, let client = app.threadsClient, !isUpdating else { return }
+        guard canEditThread, let id = chat.storedSessionID, let client = app.threadsClient(for: chat), !isUpdating else { return }
         isUpdating = true
         let before = summary
         if var changed = summary {
@@ -486,7 +503,7 @@ struct ChatView: View {
         isCopying = true
         defer { isCopying = false }
         var items = chat.items
-        if chat.hasEarlier, let id = chat.storedSessionID, let client = app.threadsClient {
+        if chat.hasEarlier, !options.isSample, let id = chat.storedSessionID, let client = app.threadsClient(for: chat) {
             do {
                 var rows: [StoredMessage] = []
                 var offset = 0
@@ -505,7 +522,7 @@ struct ChatView: View {
                 return
             }
         }
-        UIPasteboard.general.string = ChatThreadExport.text(title: title, items: items, agentName: app.threadsAgentName)
+        UIPasteboard.general.string = ChatThreadExport.text(title: title, items: items, agentName: agentName)
         banner = ChatBanner(title: "Thread text copied", message: nil, isFailure: false)
     }
 
@@ -514,6 +531,20 @@ struct ChatView: View {
         var changes: Int
         var isStreaming: Bool
     }
+}
+
+/// How a chat screen is used outside the Threads tab. The defaults are an
+/// ordinary thread.
+struct ChatViewOptions: Hashable {
+    /// Shown in the bar instead of the thread's title.
+    var title: String?
+    /// Who answers, for the composer and the empty transcript: a bot's own name.
+    var agentName: String?
+    /// One permanent conversation, a bot's Bot Chat: it is never renamed, pinned
+    /// or archived from here, and `/new` compacts it instead of starting over.
+    var isForeverChat = false
+    /// Canned data: the screen behaves as connected and asks the Mac for nothing.
+    var isSample = false
 }
 
 private enum ChatSheet: Identifiable, Hashable {
@@ -538,6 +569,7 @@ private struct ChatTranscriptArea: View {
     let scroll: ChatScrollModel
     @Binding var expanded: Set<String>
     let agentName: String
+    var isForeverChat = false
     let selectText: (String) -> Void
 
     var body: some View {
@@ -553,6 +585,10 @@ private struct ChatTranscriptArea: View {
             EmptyStateView(
                 symbol: "bubble.left.and.text.bubble.right", title: "Talk to \(agentName)",
                 message: "Ask a question or hand over a task. It answers from your Mac, with all of its tools and memories, and the reply shows up here as it is written.")
+        } else if isForeverChat {
+            EmptyStateView(
+                symbol: "bubble.left.and.text.bubble.right", title: "Say hello to \(agentName)",
+                message: "This is your one ongoing conversation with \(agentName). It never starts over: everything said here stays part of it.")
         } else {
             EmptyStateView(
                 symbol: "bubble.left", title: "Nothing here yet", message: "This thread has no messages. Send one to get it going.")

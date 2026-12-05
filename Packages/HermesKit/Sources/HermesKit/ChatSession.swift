@@ -153,6 +153,11 @@ public final class ChatSession: Identifiable {
     public private(set) var hasLoaded = false
     /// The profile (bot) the thread belongs to; nil means the backend's own.
     public let profile: String?
+    /// True for a conversation that never resets: a bot's Bot Chat. Sending
+    /// `/new` or `/reset` then compacts it instead of starting over, and
+    /// `/compact` compacts it (see `BotChatCommand`). Ordinary threads leave
+    /// this off and send whatever is typed as a message.
+    public var keepsOneConversation = false
 
     public var isStreaming: Bool { phase == .streaming || phase == .waitingForApproval }
     /// True once the thread is attached to the socket and receiving live events.
@@ -302,6 +307,14 @@ public final class ChatSession: Identifiable {
     public func send(_ text: String, attachments: [OutgoingAttachment] = []) async {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
+        if keepsOneConversation, attachments.isEmpty, case .compact(let focus, let rerouted) = BotChatCommand.interpret(text) {
+            if rerouted {
+                reducer.appendNotice("This chat never resets: it is one continuous conversation, so it was compacted instead.")
+                publish()
+            }
+            await compact(focus: focus)
+            return
+        }
         failure = nil
         let shown = attachments.map(\.shown)
         let itemID = reducer.appendUserMessage(text, attachments: shown)
@@ -396,6 +409,46 @@ public final class ChatSession: Identifiable {
             failure = HermesError.wrap(error)
             publish()
         }
+    }
+
+    /// Compacts the conversation: Hermes summarises the earlier part so the
+    /// thread carries on with a fresh working context, and says how it went.
+    public func compact(focus: String? = nil) async {
+        guard !reducer.isStreaming, submitting == 0 else { return }
+        failure = nil
+        submitting += 1
+        publish()
+        do {
+            let runtime = try await attach()
+            var params: [String: JSONValue] = ["session_id": .string(runtime)]
+            if let focus = focus?.nonEmpty { params["focus_topic"] = .string(focus) }
+            let result = try await transport.call("session.compress", .object(params), timeout: 300)
+            // Compaction can continue the conversation under a new stored id.
+            if let stored = result["info"]["stored_session_id"].stringValue?.nonEmpty { storedSessionID = stored }
+            if let model = result["info"]["model"].stringValue?.nonEmpty { self.model = model }
+            submitting -= 1
+            await refresh()
+            reducer.appendNotice(Self.compactionNotice(result))
+        } catch {
+            submitting -= 1
+            failure = HermesError.wrap(error)
+        }
+        publish()
+    }
+
+    static func compactionNotice(_ result: JSONValue) -> String {
+        if result["lock_held"].boolValue == true {
+            return result["message"].stringValue?.nonEmpty ?? "It is already being compacted. Try again in a moment."
+        }
+        let before = result["before_messages"].intValue
+        let after = result["after_messages"].intValue
+        if result["status"].stringValue == "aborted" || before == after {
+            return "Nothing to compact yet."
+        }
+        if let before, let after {
+            return "Compacted: \(before) messages summarised into \(after)."
+        }
+        return "Compacted."
     }
 
     // MARK: - Approvals and questions

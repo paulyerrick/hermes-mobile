@@ -85,7 +85,7 @@ struct SystemRootView: View {
 
     var body: some View {
         // One scroll view for every state, laid out by hand rather than with
-        // `LoaderView`: the connection summary (and its Disconnect button) has to stay
+        // `LoaderView`: the Macs section (switching, adding and removing Macs) has to stay
         // reachable when the Mac is not, and the failed-refresh banner sits in the
         // content, under the large title, instead of in a top inset.
         ScrollView {
@@ -126,7 +126,8 @@ struct SystemRootView: View {
         #endif
     }
 
-    /// The paired Mac and the way out. The showcase set has a Mac of its own to describe.
+    /// The paired Macs: which is in use, and the ways to add, switch and remove
+    /// one. The showcase set has a Mac of its own to describe.
     @ViewBuilder private var connectionSummary: some View {
         #if DEBUG
         if SystemDebug.isShowcase {

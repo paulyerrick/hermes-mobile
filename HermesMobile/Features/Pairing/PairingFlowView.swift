@@ -2,9 +2,14 @@ import HermesKit
 import SwiftUI
 
 /// The whole not-yet-paired experience: welcome, then scan / paste, then the
-/// connection test, then into the app.
+/// connection test, then into the app. `AddMacSheet` uses it too, to pair
+/// another Mac beside the ones already paired.
 struct PairingFlowView: View {
     let pairing: PairingModel
+    /// True when other Macs are paired already and this one is added beside them.
+    var isAddingMac = false
+    /// Called once a verified Mac has been adopted.
+    var onFinished: (() -> Void)?
 
     @Environment(AppModel.self) private var app
     @State private var sheet: PairingSheet?
@@ -17,10 +22,11 @@ struct PairingFlowView: View {
     var body: some View {
         Group {
             if pairing.phase == .idle {
-                PairingWelcomeView(onScan: { sheet = .scanner }, onPaste: { sheet = .paste })
+                PairingWelcomeView(isAddingMac: isAddingMac, onScan: { sheet = .scanner }, onPaste: { sheet = .paste })
             } else {
                 PairingProgressView(
                     pairing: pairing,
+                    pairedAlready: pairedAlready,
                     onScanAgain: {
                         pairing.reset()
                         sheet = .scanner
@@ -28,6 +34,7 @@ struct PairingFlowView: View {
                     onFinish: { success in
                         app.completePairing(success)
                         pairing.reset()
+                        onFinished?()
                     })
             }
         }
@@ -54,11 +61,18 @@ struct PairingFlowView: View {
         }
         .task {
             #if DEBUG
-            if let requested = DebugLaunchOptions.pairingSheet {
+            if !isAddingMac, let requested = DebugLaunchOptions.pairingSheet {
                 sheet = PairingSheet(rawValue: requested)
             }
             #endif
         }
+    }
+
+    /// While adding a Mac: which paired Mac a scanned code is a new pairing of.
+    private var pairedAlready: ((HermesConnection) -> String?)? {
+        guard isAddingMac else { return nil }
+        let app = app
+        return { connection in app.pairedMacName(matching: connection) }
     }
 
     private static var debugPasteText: String {
@@ -72,6 +86,8 @@ struct PairingFlowView: View {
 
 /// The first screen: what this is, and the two ways in.
 struct PairingWelcomeView: View {
+    /// Pairing another Mac beside those already paired: says that instead of introducing the app.
+    var isAddingMac = false
     let onScan: () -> Void
     let onPaste: () -> Void
 
@@ -86,11 +102,13 @@ struct PairingWelcomeView: View {
                     .fill(.hermesAccent)
                     .frame(width: 64, height: 56)
                     .accessibilityHidden(true)
-                Text("Hermes")
+                Text(isAddingMac ? "Add another Mac" : "Hermes")
                     .font(.hermesLargeTitle)
                     .foregroundStyle(.hermesInk)
                     .accessibilityAddTraits(.isHeader)
-                Text("Your Hermes agent, in your pocket: read every thread, steer your bots and see what it knows about you.")
+                Text(isAddingMac
+                    ? "Every Mac runs its own Hermes. Pair another one and its threads show up beside the others; you choose which Mac is in use."
+                    : "Your Hermes agent, in your pocket: read every thread, steer your bots and see what it knows about you.")
                     .font(dynamicTypeSize.isAccessibilitySize ? .hermesBody : .hermesTitle3.weight(.regular))
                     .foregroundStyle(.hermesInkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -134,7 +152,7 @@ struct PairingWelcomeView: View {
 
             if showsHelp {
                 VStack(alignment: .leading, spacing: Spacing.md) {
-                    HelpStep(number: 1, text: "On your Mac, open Terminal and run:") {
+                    HelpStep(number: 1, text: isAddingMac ? "On the other Mac, open Terminal and run:" : "On your Mac, open Terminal and run:") {
                         MonoBlock("hermes-mobile pair")
                     }
                     HelpStep(number: 2, text: "Scan the code it shows with this iPhone.")

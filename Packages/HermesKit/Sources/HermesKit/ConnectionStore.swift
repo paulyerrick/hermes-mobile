@@ -17,20 +17,44 @@ public struct SavedConnections: Codable, Sendable, Hashable {
     }
 
     /// Adds a connection, or replaces the one for the same Mac, and selects it.
+    /// Returns the id the connection is saved under.
     ///
-    /// Re-pairing the same Mac (any address in common) replaces the old entry
-    /// rather than piling up duplicates with dead tokens.
-    public mutating func upsert(_ connection: HermesConnection) {
+    /// Re-pairing the same Mac (any address in common, or the same Hermes install)
+    /// replaces the old entry rather than piling up duplicates with dead tokens.
+    /// A different Mac is added beside the others.
+    @discardableResult
+    public mutating func upsert(_ connection: HermesConnection) -> UUID {
         var connection = connection
-        if let index = connections.firstIndex(where: {
-            $0.id == connection.id || !Set($0.baseURLs).isDisjoint(with: connection.baseURLs)
-        }) {
+        if let index = connections.firstIndex(where: { Self.isSameMac($0, connection) }) {
             connection.id = connections[index].id
+            if connection.installID == nil { connection.installID = connections[index].installID }
             connections[index] = connection
         } else {
             connections.append(connection)
         }
         selectedID = connection.id
+        return connection.id
+    }
+
+    /// The saved connection that `connection` would replace, if any.
+    public func existing(matching connection: HermesConnection) -> HermesConnection? {
+        connections.first { Self.isSameMac($0, connection) }
+    }
+
+    /// Records the install id a connection's Mac reported. Returns the ids of other
+    /// saved connections to the same install (pairings of one Mac made under
+    /// addresses that have nothing in common), which the caller may forget.
+    @discardableResult
+    public mutating func recordInstallID(_ installID: String, for id: UUID) -> [UUID] {
+        guard let index = connections.firstIndex(where: { $0.id == id }) else { return [] }
+        connections[index].installID = installID
+        return connections.filter { $0.id != id && $0.installID == installID }.map(\.id)
+    }
+
+    private static func isSameMac(_ saved: HermesConnection, _ new: HermesConnection) -> Bool {
+        if saved.id == new.id { return true }
+        if let a = saved.installID, let b = new.installID, a == b { return true }
+        return !Set(saved.baseURLs).isDisjoint(with: new.baseURLs)
     }
 
     public mutating func remove(id: UUID) {

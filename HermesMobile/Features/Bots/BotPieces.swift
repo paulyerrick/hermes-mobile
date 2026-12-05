@@ -218,6 +218,9 @@ struct BotsDestination: View {
             case .persona(let bot): BotPersonaView(botName: bot)
             case .allChannels(let bot): BotAllChannelsView(botName: bot)
             case .channel(let bot, let id): BotChannelDetailView(botName: bot, channelID: id)
+            case .botChat(let bot): BotChatScreen(botName: bot)
+            case .newChat(let bot, let id): BotSideChatScreen(botName: bot, id: id)
+            case .thread(let bot, let session): BotThreadScreen(botName: bot, session: session)
             }
         }
         // A different bot or channel is a different screen, not the last one with new contents.

@@ -25,6 +25,10 @@ import SwiftUI
 ///     <screen>/then/<screen>         after a few seconds open the second screen in place of the
 ///                                    first, as a tap on another row does (`usage/then/logs/errors`)
 ///     <screen>/then/close            after a few seconds close what is open
+///     sample/instances               the root with made-up data, and two made-up Macs in place of the paired
+///                                    ones (`DebugInstances`): the Macs section lists Studio (in use) and
+///                                    MacBook (offline), and the toolbar badge switches between them.
+///                                    `-debugInstances sample-online` has both online, `sample-twins` names both "Mac".
 ///     sample/showcase[/<screen>…]    the set for pictures that are shown to other people (`SystemShowcase`),
 ///                                    on every screen at once: the root, and usage, logs or machine opened
 ///                                    from it. `sample/showcase/usage/30` is Usage over 30 days.

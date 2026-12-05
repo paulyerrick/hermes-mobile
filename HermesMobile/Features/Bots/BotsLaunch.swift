@@ -12,7 +12,9 @@ import UIKit
 ///     -debugTab bots -debugRoute <parts separated by />
 ///
 ///     detail | persona | channels | channel/<id>      which screen to open
-///     then/<persona | channels | channel/<id>>        a second screen, opened from inside the first
+///     chat | newchat                                  the bot's Bot Chat, or a new side chat with it
+///     then/<persona | channels | channel/<id> | chat | newchat>
+///                                                     a second screen, opened from inside the first
 ///                                                     the way a tap there would (detail and channels only)
 ///     bot:<name>                                      which bot (default: the first)
 ///     to:<section>                                    start scrolled to a section of that screen
@@ -31,11 +33,29 @@ import UIKit
 ///                                                     Any route with `showcase` in it turns this on, whichever
 ///                                                     tab it names, so every tab shows the same install
 ///     refuse                                          with sample: the canned Mac refuses changes
+///     chat-fails                                      with sample: looking up a Bot Chat fails, so none is made
 ///     …one action for the last screen named, listed on `Action`
 ///
 /// Examples: `detail/confirm-stop`, `persona/edit`, `channel/telegram/confirm-toggle`,
 /// `sample/several`, `sample/several/bot:workshop/detail/run-stop`,
 /// `channels/then/channel/discord`, `sample/several/detail/then/persona/edit`.
+///
+/// Bot Mode (all of these want `sample`; see `BotsSampleBackend`):
+///
+///     sample/several/chat                             the first bot's Bot Chat, with its history
+///     sample/several/bot:family-helper/chat           a bot without one: it is made, then opened
+///     sample/several/bot:workshop/chat/run-compact    `/new` typed into a Bot Chat: it compacts instead
+///     sample/several/chat-fails/bot:family-helper/chat
+///                                                     the lookup fails, so no chat is made
+///     sample/several/bot:workshop/newchat             a new side chat with the bot
+///     sample/several/bot:workshop/detail/to:routines  its routines (also `to:recent`, `to:chat`)
+///     sample/several/bot:workshop/detail/edit         the edit form (`models`, `skills`, `tools`
+///                                                     open its pages; `confirm-model` picks a model
+///                                                     Hermes warns about and saves; `run-save` saves a
+///                                                     new title and description)
+///     sample/several/create                           the new-bot form; `run-create` fills it in and
+///                                                     creates the bot, which opens its Bot Chat and
+///                                                     introduces itself
 ///
 /// The `confirm-…` actions stop at the question. The `run-…` actions go through
 /// with it, and are ignored unless `sample` is part of the route.
@@ -44,7 +64,7 @@ import UIKit
 /// to the overview beside it, which then answers the root's service actions.
 struct BotsLaunch {
     nonisolated enum Screen: Sendable {
-        case root, detail, persona, channels, channel
+        case root, detail, persona, channels, channel, chat, newChat
     }
 
     nonisolated enum Action: String, Sendable, CaseIterable {
@@ -77,6 +97,17 @@ struct BotsLaunch {
         case runPause = "run-pause"
         case runToggle = "run-toggle"
         case runSave = "run-save"
+        // Bot Mode
+        /// Root: the new-bot form.
+        case create
+        /// Root: fill the new-bot form in and create the bot.
+        case runCreate = "run-create"
+        /// Bot Chat: type `/new` and send it.
+        case runCompact = "run-compact"
+        /// Bot detail: the edit form with one of its pages open.
+        case models, skills, tools
+        /// Bot detail: pick a model Hermes warns about, save, and stop at its question.
+        case confirmModel = "confirm-model"
 
         static let service: Set<Action> = [
             .confirmStart, .confirmStop, .confirmRestart, .interrupt, .running, .failed, .done, .unconfirmed, .runRestart, .runStop,
@@ -104,6 +135,8 @@ struct BotsLaunch {
     var sample: String?
     /// With `sample`: the canned Mac refuses every change, to show how a failure reads.
     var refusesChanges = false
+    /// With `sample`: looking up a Bot Chat fails.
+    var failsChatLookup = false
 
     /// The route this launch was given. Read once; actions are handed out once.
     static let current: BotsLaunch = {
@@ -190,6 +223,8 @@ struct BotsLaunch {
         case .persona: .persona(bot: bot)
         case .channels: .allChannels(bot: bot)
         case .channel: channelID.map { .channel(bot: bot, id: $0) }
+        case .chat: .botChat(bot)
+        case .newChat: .newChat(bot: bot, id: UUID())
         }
     }
 
@@ -213,6 +248,9 @@ struct BotsLaunch {
                     index += 1
                 }
             case "refuse": launch.refusesChanges = true
+            case "chat-fails": launch.failsChatLookup = true
+            case "chat": open(.chat)
+            case "newchat": open(.newChat)
             case "then": isSecond = true
             case "detail": open(.detail)
             case "persona": open(.persona)

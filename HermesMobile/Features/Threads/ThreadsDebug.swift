@@ -18,6 +18,10 @@ import UniformTypeIdentifiers
 ///     search/<text>            start a search
 ///     filter/<source>          apply the "started from" filter (raw value: telegram, cron, desktop, …)
 ///     sample/list              the list with made-up rows (unread, working, archived, several bots)
+///     sample/instances         two made-up Macs in place of the paired ones (`DebugInstances`): the list in a
+///                              part per Mac, Studio's threads under it, MacBook offline. Add
+///                              `-debugInstances sample-online` to have both online, each with its threads;
+///                              the compose button then asks which Mac. Nothing reaches a Mac.
 ///     sample/empty             the list's empty state
 ///     sample/stream            a made-up thread whose reply streams in (no network, no data written)
 ///     sample/approval          a made-up thread that asks for approval
@@ -89,7 +93,8 @@ enum ThreadsDebug {
     /// True when the list shows made-up rows and must not be replaced by a real load.
     static var usesSampleList: Bool {
         let parts = DebugLaunchOptions.routeParts
-        return ThreadsShowcase.isActive || (parts.first == "sample" && (parts.last == "list" || parts.last == "empty"))
+        return ThreadsShowcase.isActive
+            || (parts.first == "sample" && (parts.last == "list" || parts.last == "empty" || parts.last == "instances"))
     }
 
     static func has(_ flag: String) -> Bool { flags.contains(flag) }
@@ -170,6 +175,34 @@ nonisolated enum ThreadsSamples {
             SessionSummary(
                 id: "s-old", source: "api_server", title: "Quarterly numbers", preview: "Pull the totals from the sheet and compare them.",
                 profile: "default", lastActive: ago(24 * 40), messageCount: 21),
+        ]
+    }
+
+    /// Rows on the two made-up Macs of `DebugInstances`, marked with them.
+    static var threadsOnTwoMacs: [SessionSummary] {
+        let now = Date()
+        func ago(_ hours: Double) -> Date { now.addingTimeInterval(-hours * 3600) }
+        let studio = DebugInstances.studioID
+        let laptop = DebugInstances.laptopID
+        return [
+            SessionSummary(
+                id: "m-studio-1", source: "telegram", title: "Travel plans for the spring conference", preview: "Can you check flights for the 14th?",
+                lastActive: ago(0.4), messageCount: 18, pinned: true, instanceID: studio),
+            SessionSummary(
+                id: "m-studio-2", source: "gui", title: "Refactor the backup script", preview: "Take a look at backup.sh and make it resumable.",
+                lastActive: ago(1.5), messageCount: 12, unread: true, instanceID: studio),
+            SessionSummary(
+                id: "m-studio-3", source: "cron", title: "Morning brief", preview: "You are running the morning brief.",
+                lastActive: ago(27), messageCount: 9, instanceID: studio),
+            SessionSummary(
+                id: "m-studio-hidden", source: "gui", title: "Bot Chat", preview: "Hidden bookkeeping thread; never listed.",
+                lastActive: ago(0.1), messageCount: 3, hidden: true, instanceID: studio),
+            SessionSummary(
+                id: "m-laptop-1", source: "tui", title: "Tidy the photo library", preview: "Find duplicates in ~/Pictures.",
+                lastActive: ago(0.8), messageCount: 7, instanceID: laptop),
+            SessionSummary(
+                id: "m-laptop-2", source: "gui", title: "Draft the newsletter", preview: "Three items for this month's issue.",
+                lastActive: ago(50), messageCount: 14, instanceID: laptop),
         ]
     }
 

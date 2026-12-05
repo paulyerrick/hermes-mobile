@@ -44,6 +44,19 @@ enum BotsShowcase {
         return BotsSample.decode(MessagingPlatformList.self, #"{"signature": "showcase", "platforms": [\#(platforms)], "available": []}"#)
     }
 
+    /// Two routines for the showcase bot.
+    static func routines(now: Date) -> [CronJob] {
+        [
+            CronJob(
+                id: "s1", name: "Inbox triage", prompt: "Sort the studio inbox and flag what needs a reply.", scheduleExpression: "0 */2 * * *",
+                nextRunAt: now.addingTimeInterval(3000), lastRunAt: now.addingTimeInterval(-4200), lastStatus: "ok", deliver: "telegram",
+                profile: bot.name),
+            CronJob(
+                id: "s2", name: "Weekly invoice run", prompt: "Draft this week's invoices from the time sheets.", scheduleExpression: "0 16 * * 5",
+                nextRunAt: now.addingTimeInterval(86_400 * 2), lastRunAt: now.addingTimeInterval(-86_400 * 5), lastStatus: "ok", profile: bot.name),
+        ]
+    }
+
     static let persona = """
     # Who you are
 
