@@ -1,0 +1,38 @@
+{
+ "os": "Example os",
+ "os_release": "Example os release",
+ "os_version": "Example os version",
+ "platform": "Example platform",
+ "arch": "Example arch",
+ "hostname": "Example hostname",
+ "python_version": "Example python version",
+ "python_impl": "Example python impl",
+ "hermes_version": "0.0.0",
+ "cpu_count": 128,
+ "memory": {
+  "total": 104,
+  "available": 144,
+  "used": 108,
+  "percent": 4.2
+ },
+ "disk": {
+  "total": 140,
+  "used": 116,
+  "free": 118,
+  "percent": 4.0
+ },
+ "cpu_percent": 6.8,
+ "load_avg": [
+  0.5,
+  0.4,
+  0.3
+ ],
+ "uptime_seconds": 147,
+ "process": {
+  "pid": 4242,
+  "rss": 126,
+  "create_time": 1790000600,
+  "num_threads": 101
+ },
+ "psutil": true
+}

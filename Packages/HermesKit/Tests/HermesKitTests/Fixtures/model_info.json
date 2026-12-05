@@ -1,0 +1,15 @@
+{
+ "model": "example-model",
+ "provider": "example-provider",
+ "auto_context_length": 126,
+ "config_context_length": 0,
+ "effective_context_length": 126,
+ "capabilities": {
+  "supports_tools": true,
+  "supports_vision": true,
+  "supports_reasoning": true,
+  "context_window": 100,
+  "max_output_tokens": 122,
+  "model_family": "Example model family"
+ }
+}

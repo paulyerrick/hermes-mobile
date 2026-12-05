@@ -1,0 +1,7 @@
+{
+ "ok": true,
+ "kind": "memory",
+ "id": "memory:memory:0:000000000001",
+ "label": "Example label",
+ "content": "Example **assistant** reply."
+}

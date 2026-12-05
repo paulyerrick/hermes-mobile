@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Only what build settings cannot express. Everything else (display name,
+  usage strings, orientations, scene manifest) is generated from the
+  INFOPLIST_KEY_* build settings and merged with this file.
+-->
+<plist version="1.0">
+<dict>
+	<!-- hermesmobile://pair?… is the link inside the QR code that `hermes-mobile pair` shows on the Mac. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.example.hermesmobile.pairing</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>hermesmobile</string>
+			</array>
+		</dict>
+	</array>
+	<!--
+	  The app talks plain HTTP and WebSocket to the user's own Mac. Off the home
+	  network that traffic rides Tailscale's encrypted WireGuard tunnel; at home it
+	  stays on the LAN. Tailscale's 100.x addresses are not "local" to App Transport
+	  Security, so NSAllowsLocalNetworking alone is not enough.
+	-->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
+</dict>
+</plist>

@@ -1,0 +1,7 @@
+{
+ "ok": true,
+ "kind": "skill",
+ "id": "id-0001",
+ "label": "Example label",
+ "content": "Example **assistant** reply."
+}

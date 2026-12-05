@@ -1,0 +1,38 @@
+[
+ {
+  "name": "name-0001",
+  "description": "Example description",
+  "category": "example-category",
+  "locked": false,
+  "enabled": true,
+  "usage": 8,
+  "provenance": "agent"
+ },
+ {
+  "name": "name-0002",
+  "description": "Example description",
+  "category": "example-category",
+  "locked": false,
+  "enabled": true,
+  "usage": 0,
+  "provenance": "agent"
+ },
+ {
+  "name": "name-0003",
+  "description": "Example description",
+  "category": "example-category",
+  "locked": false,
+  "enabled": true,
+  "usage": 112,
+  "provenance": "bundled"
+ },
+ {
+  "name": "name-0004",
+  "description": "Example description",
+  "category": "example-category",
+  "locked": false,
+  "enabled": true,
+  "usage": 0,
+  "provenance": "hub"
+ }
+]

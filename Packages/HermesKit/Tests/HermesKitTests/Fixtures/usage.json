@@ -1,0 +1,165 @@
+{
+ "daily": [
+  {
+   "day": "2026-01-02",
+   "input_tokens": 148,
+   "output_tokens": 103,
+   "cache_read_tokens": 148,
+   "reasoning_tokens": 0,
+   "estimated_cost": 0.0,
+   "actual_cost": 0,
+   "sessions": 8,
+   "api_calls": 117
+  },
+  {
+   "day": "2026-01-03",
+   "input_tokens": 134,
+   "output_tokens": 135,
+   "cache_read_tokens": 132,
+   "reasoning_tokens": 0,
+   "estimated_cost": 0.0,
+   "actual_cost": 0,
+   "sessions": 11,
+   "api_calls": 147
+  },
+  {
+   "day": "2026-01-04",
+   "input_tokens": 138,
+   "output_tokens": 146,
+   "cache_read_tokens": 119,
+   "reasoning_tokens": 0,
+   "estimated_cost": 0.0,
+   "actual_cost": 0,
+   "sessions": 8,
+   "api_calls": 109
+  },
+  {
+   "day": "2026-01-05",
+   "input_tokens": 126,
+   "output_tokens": 110,
+   "cache_read_tokens": 102,
+   "reasoning_tokens": 0,
+   "estimated_cost": 0.0,
+   "actual_cost": 0,
+   "sessions": 9,
+   "api_calls": 116
+  }
+ ],
+ "by_model": [
+  {
+   "model": "example-model",
+   "input_tokens": 131,
+   "output_tokens": 109,
+   "estimated_cost": 0,
+   "sessions": 135,
+   "api_calls": 105,
+   "aux_tasks": [
+    {
+     "task": "task-0001",
+     "input_tokens": 110,
+     "output_tokens": 141,
+     "estimated_cost": 0,
+     "api_calls": 3
+    }
+   ]
+  },
+  {
+   "model": "example-model",
+   "input_tokens": 109,
+   "output_tokens": 136,
+   "estimated_cost": 0,
+   "sessions": 124,
+   "api_calls": 130,
+   "aux_tasks": [
+    {
+     "task": "task-0001",
+     "input_tokens": 124,
+     "output_tokens": 138,
+     "estimated_cost": 0,
+     "api_calls": 1
+    },
+    {
+     "task": "task-0002",
+     "input_tokens": 117,
+     "output_tokens": 127,
+     "estimated_cost": 0,
+     "api_calls": 6
+    }
+   ]
+  }
+ ],
+ "by_task": [
+  {
+   "task": "task-0001",
+   "input_tokens": 134,
+   "output_tokens": 129,
+   "estimated_cost": 0,
+   "api_calls": 4,
+   "models": [
+    "Example models",
+    "Example models"
+   ]
+  },
+  {
+   "task": "task-0002",
+   "input_tokens": 117,
+   "output_tokens": 127,
+   "estimated_cost": 0,
+   "api_calls": 6,
+   "models": [
+    "Example models"
+   ]
+  }
+ ],
+ "totals": {
+  "total_input": 139,
+  "total_output": 139,
+  "total_cache_read": 104,
+  "total_reasoning": 0,
+  "total_estimated_cost": 0.0,
+  "total_actual_cost": 0,
+  "total_sessions": 109,
+  "total_api_calls": 125
+ },
+ "period_days": 7,
+ "skills": {
+  "summary": {
+   "total_skill_loads": 1,
+   "total_skill_edits": 0,
+   "total_skill_actions": 1,
+   "distinct_skills_used": 1
+  },
+  "top_skills": [
+   {
+    "skill": "skill-0003",
+    "view_count": 1,
+    "manage_count": 0,
+    "total_count": 1,
+    "percentage": 0.0,
+    "last_used_at": 1790003000.25
+   }
+  ]
+ },
+ "tools": [
+  {
+   "tool": "tool-0004",
+   "count": 115,
+   "percentage": 2.16
+  },
+  {
+   "tool": "tool-0005",
+   "count": 131,
+   "percentage": 5.9
+  },
+  {
+   "tool": "tool-0006",
+   "count": 119,
+   "percentage": 4.44
+  },
+  {
+   "tool": "tool-0007",
+   "count": 122,
+   "percentage": 8.74
+  }
+ ]
+}

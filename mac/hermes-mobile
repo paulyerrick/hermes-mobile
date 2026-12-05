@@ -1,0 +1,1089 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+"""hermes-mobile: connect the Hermes Mobile iPhone app to Hermes on this Mac.
+
+Hermes Desktop has no "pair a phone" code of its own, so this command provides
+one. It runs the Hermes backend (`hermes serve`) as a per-user background
+service, protected by an access token it creates, and shows a QR code the app
+scans to connect.
+
+    hermes-mobile              show the pairing code (sets everything up first)
+    hermes-mobile status       is it running, and where
+    hermes-mobile stop|start   turn phone access off and on (pairing is kept)
+    hermes-mobile rotate       new access token: every phone must pair again
+    hermes-mobile logs         what the backend has been saying
+    hermes-mobile uninstall    remove the service, token and settings
+
+Nothing under ~/.hermes is changed. State lives in
+~/Library/Application Support/HermesMobile and the service is
+~/Library/LaunchAgents/com.hermesmobile.serve.plist.
+
+Standard library only; runs under /usr/bin/python3 (3.9).
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import html
+import ipaddress
+import json
+import os
+import plistlib
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+VERSION = "1.0.0"
+PROGRAM = "hermes-mobile"
+AGENT_LABEL = "com.hermesmobile.serve"
+DEFAULT_PORT = 9797  # clear of Hermes's own 9119 (serve/dashboard) and 9120 (webapp)
+PAIRING_SCHEME = "hermesmobile"
+PAIRING_VERSION = 1
+START_TIMEOUT = 75.0
+LOG_ROTATE_BYTES = 5 * 1024 * 1024
+
+HOME_DIR = Path(os.environ.get("HERMES_MOBILE_HOME") or Path.home() / "Library/Application Support/HermesMobile")
+TOKEN_PATH = HOME_DIR / "token"
+CONFIG_PATH = HOME_DIR / "config.json"
+LOG_PATH = HOME_DIR / "serve.log"
+PAIR_HTML_PATH = HOME_DIR / "pair.html"
+PAIR_PNG_PATH = HOME_DIR / "pair.png"
+AGENT_PLIST = Path.home() / "Library/LaunchAgents" / (AGENT_LABEL + ".plist")
+QR_HELPER = Path(__file__).resolve().parent / "qr.swift"
+
+EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
+
+
+# ───────────────────────────── output ─────────────────────────────
+
+def _color_enabled(stream) -> bool:
+    return stream.isatty() and not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb"
+
+
+def _paint(text: str, code: str, stream=sys.stdout) -> str:
+    return "\033[%sm%s\033[0m" % (code, text) if _color_enabled(stream) else text
+
+
+def say(text: str = "") -> None:
+    print(text)
+
+
+def done(text: str) -> None:
+    print("  %s %s" % (_paint("✓", "32"), text))
+
+
+def caution(text: str) -> None:
+    print("  %s %s" % (_paint("!", "33"), text))
+
+
+def heading(text: str) -> None:
+    print(_paint(text, "1"))
+    print()
+
+
+class Problem(Exception):
+    """Something the user has to act on: what went wrong, then how to fix it."""
+
+    def __init__(self, what: str, fix: str = "", code: int = EXIT_FAIL):
+        super().__init__(what)
+        self.what, self.fix, self.code = what, fix, code
+
+
+def report(problem: Problem) -> int:
+    sys.stdout.flush()  # keep progress lines ahead of the error when output is piped
+    sys.stderr.write("%s %s\n" % (_paint(PROGRAM + ":", "31", sys.stderr), problem.what))
+    for line in problem.fix.splitlines():
+        sys.stderr.write("  %s\n" % line)
+    return problem.code
+
+
+# ───────────────────────────── small helpers ─────────────────────────────
+
+def run_quiet(argv, timeout: float = 10.0, stdin: str | None = None):
+    """Run a command; returns (returncode, stdout, stderr). Never raises."""
+    try:
+        proc = subprocess.run(
+            argv, input=stdin, capture_output=True, text=True, timeout=timeout, check=False)
+        return proc.returncode, proc.stdout, proc.stderr
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 127, "", str(exc)
+
+
+def ensure_home() -> None:
+    HOME_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(HOME_DIR, 0o700)
+
+
+def write_private(path: Path, data: bytes) -> None:
+    """Write a file only this user can read, replacing any previous one atomically."""
+    ensure_home() if path.parent == HOME_DIR else path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(".%s.%d.tmp" % (path.name, os.getpid()))
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(str(tmp), str(path))
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def how_long_ago(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    for size, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if seconds >= size:
+            count = seconds // size
+            return "%d %s%s ago" % (count, unit, "" if count == 1 else "s")
+    return "just now"
+
+
+def computer_name() -> str:
+    code, out, _ = run_quiet(["/usr/sbin/scutil", "--get", "ComputerName"], timeout=5)
+    name = out.strip() if code == 0 else ""
+    return name or socket.gethostname().split(".")[0] or "Mac"
+
+
+# ───────────────────────────── token ─────────────────────────────
+
+def read_token() -> str | None:
+    try:
+        token = TOKEN_PATH.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return token or None
+
+
+def new_token() -> str:
+    token = secrets.token_urlsafe(32)
+    write_private(TOKEN_PATH, (token + "\n").encode("utf-8"))
+    return token
+
+
+def ensure_token():
+    """Returns (token, created)."""
+    token = read_token()
+    if token:
+        os.chmod(TOKEN_PATH, 0o600)
+        return token, False
+    return new_token(), True
+
+
+# ───────────────────────────── network facts ─────────────────────────────
+
+TAILSCALE_CANDIDATES = (
+    "/usr/local/bin/tailscale",
+    "/opt/homebrew/bin/tailscale",
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+)
+
+
+def tailscale_binary() -> str | None:
+    found = shutil.which("tailscale")
+    for candidate in ([found] if found else []) + list(TAILSCALE_CANDIDATES):
+        if candidate and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def tailscale_ip():
+    """Returns (ip, reason). `ip` is None when Tailscale cannot give an address;
+    `reason` is then 'missing' (not installed) or 'down' (installed, not connected)."""
+    binary = tailscale_binary()
+    if not binary:
+        return None, "missing"
+    code, out, _ = run_quiet([binary, "ip", "-4"], timeout=8)
+    if code == 0:
+        for line in out.splitlines():
+            line = line.strip()
+            try:
+                if ipaddress.ip_address(line).version == 4:
+                    return line, ""
+            except ValueError:
+                continue
+    return None, "down"
+
+
+def lan_ip() -> str | None:
+    """This Mac's address on the local network: the default route's interface
+    first, then any Ethernet/Wi-Fi interface with a routable private address."""
+    interfaces = []
+    code, out, _ = run_quiet(["/sbin/route", "-n", "get", "default"], timeout=5)
+    if code == 0:
+        match = re.search(r"interface:\s*(\S+)", out)
+        if match and match.group(1).startswith("en"):
+            interfaces.append(match.group(1))
+    interfaces += ["en%d" % index for index in range(0, 10) if "en%d" % index not in interfaces]
+    for interface in interfaces:
+        code, out, _ = run_quiet(["/usr/sbin/ipconfig", "getifaddr", interface], timeout=3)
+        address = out.strip()
+        if code != 0 or not address:
+            continue
+        try:
+            parsed = ipaddress.ip_address(address)
+        except ValueError:
+            continue
+        if parsed.version == 4 and not parsed.is_link_local and not parsed.is_loopback:
+            return address
+    return None
+
+
+def find_hermes() -> str:
+    found = shutil.which("hermes")
+    fallback = Path.home() / ".local/bin/hermes"
+    for candidate in ([found] if found else []) + [str(fallback)]:
+        if candidate and os.access(candidate, os.X_OK):
+            return str(Path(candidate).absolute())
+    raise Problem(
+        "Couldn't find the `hermes` command on this Mac.",
+        "Install Hermes Agent first (https://github.com/NousResearch/hermes-agent),\n"
+        "or make sure `hermes` is on your PATH, then run this again.")
+
+
+# ───────────────────────────── settings ─────────────────────────────
+
+class Settings:
+    """Where the backend listens and what the phone is told."""
+
+    def __init__(self, mode, bind, port, name, urls, hermes):
+        self.mode, self.bind, self.port, self.name, self.urls, self.hermes = mode, bind, port, name, urls, hermes
+
+    def as_dict(self):
+        return {"version": 1, "mode": self.mode, "bind": self.bind, "port": self.port,
+                "name": self.name, "urls": self.urls, "hermes": self.hermes}
+
+    def labelled_urls(self):
+        """[(url, how the phone reaches it)]"""
+        out = []
+        for url in self.urls:
+            host = urllib.parse.urlsplit(url).hostname or ""
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError:
+                out.append((url, "custom address"))
+                continue
+            if address.is_loopback:
+                out.append((url, "this Mac only"))
+            elif address in ipaddress.ip_network("100.64.0.0/10"):
+                out.append((url, "Tailscale"))
+            elif self.mode == "lan":
+                out.append((url, "local network, not encrypted"))
+            else:
+                out.append((url, "custom address"))
+        return out
+
+
+def load_saved():
+    try:
+        saved = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        return saved if isinstance(saved, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(settings: Settings) -> None:
+    write_private(CONFIG_PATH, (json.dumps(settings.as_dict(), indent=2) + "\n").encode("utf-8"))
+
+
+def resolve_settings(args) -> Settings:
+    """Flags win; otherwise the previous run's choices; otherwise the defaults
+    (Tailscale only, port 9797, this Mac's name). Addresses are looked up fresh
+    every time so a changed Tailscale or LAN address is picked up."""
+    saved = load_saved()
+    port = args.port if getattr(args, "port", None) is not None else int(saved.get("port") or DEFAULT_PORT)
+    if not 1024 <= port <= 65535:
+        raise Problem("Port %d is out of range." % port, "Pick a port between 1024 and 65535.", EXIT_USAGE)
+    name = (getattr(args, "name", None) or saved.get("name") or computer_name()).strip()[:60] or "Mac"
+
+    host = getattr(args, "host", None)
+    lan = getattr(args, "lan", None)
+    if host is None and lan is None:
+        if saved.get("mode") == "custom" and saved.get("bind"):
+            host = saved["bind"]
+        else:
+            lan = saved.get("mode") == "lan"
+
+    hermes = find_hermes()
+
+    if host is not None:
+        try:
+            address = ipaddress.ip_address(host.strip())
+        except ValueError:
+            raise Problem("--host needs an IPv4 address of this Mac, not “%s”." % host,
+                          "Example: --host 100.64.0.1   (or leave it out to use Tailscale)", EXIT_USAGE)
+        if address.version != 4:
+            raise Problem("--host only takes IPv4 addresses.", "Leave it out to use this Mac's Tailscale address.",
+                          EXIT_USAGE)
+        if address.is_unspecified:
+            lan = True  # 0.0.0.0 is what --lan means
+        else:
+            bind = str(address)
+            return Settings("custom", bind, port, name, ["http://%s:%d" % (bind, port)], hermes)
+
+    ts_ip, ts_reason = tailscale_ip()
+
+    if lan:
+        urls = []
+        if ts_ip:
+            urls.append("http://%s:%d" % (ts_ip, port))
+        local = lan_ip()
+        if local:
+            urls.append("http://%s:%d" % (local, port))
+        if not urls:
+            raise Problem(
+                "This Mac has no network address to share: no Tailscale and no Wi-Fi or Ethernet address.",
+                "Connect to a network (or start Tailscale) and run this again.")
+        return Settings("lan", "0.0.0.0", port, name, urls, hermes)
+
+    if not ts_ip:
+        if ts_reason == "missing":
+            raise Problem(
+                "Tailscale isn't installed on this Mac, so there is no private address to reach it at.",
+                "Install Tailscale (https://tailscale.com/download) on this Mac and your iPhone and sign in,\n"
+                "then run this again. Or, to use your local network instead (home Wi-Fi only, unencrypted):\n"
+                "    %s pair --lan" % PROGRAM)
+        raise Problem(
+            "Tailscale is installed but not connected, so there is no private address to reach this Mac at.",
+            "Open Tailscale and connect, then run this again.\n"
+            "Or, to use your local network instead (home Wi-Fi only, unencrypted):\n"
+            "    %s pair --lan" % PROGRAM)
+    return Settings("tailscale", ts_ip, port, name, ["http://%s:%d" % (ts_ip, port)], hermes)
+
+
+# ───────────────────────────── the backend process ─────────────────────────────
+
+def serve_argv(settings: Settings):
+    # --isolated: Hermes allows one machine-level backend per Mac. Without the flag, a second
+    # `hermes serve` that names its own port exits 78 ("this host is already served by …")
+    # whenever another backend got there first, which under launchd's KeepAlive would be an
+    # endless restart loop with the phone locked out. Isolated backends skip that ladder and
+    # bind their own port, and Hermes Desktop never adopts one as its own. Launched from the
+    # default profile, an isolated backend still lists every profile.
+    return [settings.hermes, "serve", "--isolated", "--host", settings.bind, "--port", str(settings.port),
+            "--skip-build"]
+
+
+def service_path(settings: Settings) -> str:
+    parts = [str(Path(settings.hermes).parent), str(Path.home() / ".local/bin"),
+             "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+    seen, ordered = set(), []
+    for part in parts:
+        if part not in seen:
+            seen.add(part)
+            ordered.append(part)
+    return ":".join(ordered)
+
+
+def service_environment(settings: Settings):
+    """What the backend is started with, on top of what launchd gives every agent.
+    The token is passed as a file path, never as a value."""
+    env = {
+        "HERMES_DASHBOARD_SESSION_TOKEN": "file:" + str(TOKEN_PATH),
+        "PATH": service_path(settings),
+    }
+    if os.environ.get("HERMES_HOME"):
+        env["HERMES_HOME"] = os.environ["HERMES_HOME"]
+    return env
+
+
+def agent_plist(settings: Settings) -> bytes:
+    return plistlib.dumps({
+        "Label": AGENT_LABEL,
+        "ProgramArguments": serve_argv(settings),
+        "EnvironmentVariables": service_environment(settings),
+        "WorkingDirectory": str(Path.home()),
+        "RunAtLoad": True,
+        "KeepAlive": True,
+        "ThrottleInterval": 15,
+        "ExitTimeOut": 30,
+        "SoftResourceLimits": {"NumberOfFiles": 4096},
+        "StandardOutPath": str(LOG_PATH),
+        "StandardErrorPath": str(LOG_PATH),
+    }, sort_keys=False)
+
+
+def launchd_domain() -> str:
+    return "gui/%d" % os.getuid()
+
+
+def agent_target() -> str:
+    return "%s/%s" % (launchd_domain(), AGENT_LABEL)
+
+
+def agent_state():
+    """Returns (loaded, pid or None)."""
+    code, out, _ = run_quiet(["/bin/launchctl", "print", agent_target()], timeout=8)
+    if code != 0:
+        return False, None
+    match = re.search(r"^\s*pid = (\d+)", out, re.MULTILINE)
+    return True, int(match.group(1)) if match else None
+
+
+def agent_unload() -> None:
+    loaded, _ = agent_state()
+    if not loaded:
+        return
+    run_quiet(["/bin/launchctl", "bootout", agent_target()], timeout=45)
+    deadline = time.time() + 20
+    while time.time() < deadline and agent_state()[0]:
+        time.sleep(0.4)
+
+
+def agent_load() -> None:
+    last = ""
+    for _ in range(12):  # bootout finishes asynchronously; a bootstrap right after it can be refused
+        code, _, err = run_quiet(["/bin/launchctl", "bootstrap", launchd_domain(), str(AGENT_PLIST)], timeout=20)
+        if code == 0 or agent_state()[0]:
+            return
+        last = err.strip()
+        time.sleep(0.8)
+    raise Problem("macOS refused to start the background service (%s)." % (last or "launchctl bootstrap failed"),
+                  "Try again in a moment. If it keeps failing: %s uninstall, then %s pair." % (PROGRAM, PROGRAM))
+
+
+def agent_restart() -> None:
+    run_quiet(["/bin/launchctl", "kickstart", "-k", agent_target()], timeout=45)
+
+
+def rotate_log() -> None:
+    try:
+        if LOG_PATH.stat().st_size > LOG_ROTATE_BYTES:
+            os.replace(str(LOG_PATH), str(LOG_PATH) + ".1")
+    except OSError:
+        pass
+
+
+def log_tail(lines: int = 12) -> str:
+    try:
+        text = LOG_PATH.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return "\n".join(text.splitlines()[-lines:])
+
+
+# ───────────────────────────── talking to the backend ─────────────────────────────
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never through a system proxy
+
+
+def fetch_json(url: str, token: str | None = None, timeout: float = 4.0):
+    """Returns (status, parsed JSON or None). status 0 means it could not connect."""
+    request = urllib.request.Request(url)
+    if token:
+        request.add_header("X-Hermes-Session-Token", token)
+    try:
+        with _OPENER.open(request, timeout=timeout) as response:
+            status, body = response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        status, body = exc.code, exc.read()
+    except (OSError, ValueError):
+        return 0, None
+    try:
+        return status, json.loads(body)
+    except ValueError:
+        return status, None
+
+
+def probe_url(settings: Settings) -> str:
+    """The address this Mac itself uses to check on the backend."""
+    if settings.bind == "0.0.0.0":
+        return "http://127.0.0.1:%d" % settings.port
+    return "http://%s:%d" % (settings.bind, settings.port)
+
+
+def backend_health(settings: Settings):
+    status, body = fetch_json(probe_url(settings) + "/api/health")
+    return body if status == 200 and isinstance(body, dict) and body.get("ok") else None
+
+
+def token_accepted(settings: Settings, token: str) -> bool:
+    status, _ = fetch_json(probe_url(settings) + "/api/profiles", token=token, timeout=15)
+    return status == 200
+
+
+def wait_for_backend(settings: Settings, timeout: float = START_TIMEOUT):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        health = backend_health(settings)
+        if health:
+            return health
+        time.sleep(0.75)
+    return None
+
+
+def port_listener(port: int) -> str:
+    """Name of whatever is listening on a TCP port, for an error message."""
+    code, out, _ = run_quiet(["/usr/sbin/lsof", "-nP", "-iTCP:%d" % port, "-sTCP:LISTEN"], timeout=8)
+    rows = out.splitlines()[1:] if code == 0 else []
+    return ("%s (pid %s)" % (rows[0].split()[0], rows[0].split()[1])) if rows and len(rows[0].split()) > 1 else ""
+
+
+def check_can_listen(settings: Settings) -> None:
+    """Before starting: is the address on this Mac, and is the port free?"""
+    if settings.bind != "0.0.0.0":
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind((settings.bind, 0))
+        except OSError:
+            raise Problem("%s is not an address on this Mac right now." % settings.bind,
+                          "Check the address, or leave --host out to use this Mac's Tailscale address.")
+        finally:
+            probe.close()
+    target = "127.0.0.1" if settings.bind == "0.0.0.0" else settings.bind
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.settimeout(1.5)
+    try:
+        in_use = probe.connect_ex((target, settings.port)) == 0
+    finally:
+        probe.close()
+    if in_use:
+        owner = port_listener(settings.port)
+        raise Problem("Port %d is already in use%s." % (settings.port, " by " + owner if owner else ""),
+                      "Pick another one with:  --port %d" % (settings.port + 1))
+
+
+def startup_failure(settings: Settings) -> Problem:
+    tail = log_tail(8)
+    fix = "The backend log's last lines:\n" + "\n".join("  " + line for line in tail.splitlines()) + "\n" if tail else ""
+    fix += "See more with:  %s logs" % PROGRAM
+    if settings.mode == "tailscale":
+        fix += "\nIf Tailscale is disconnected the backend cannot start; connect it and it starts by itself."
+    return Problem("The Hermes backend did not start answering at %s within %d seconds."
+                   % (probe_url(settings), int(START_TIMEOUT)), fix)
+
+
+def ensure_service(settings: Settings, token: str):
+    """Install or update the background service so it matches `settings`, and wait
+    until the backend answers with our token. Returns (health, what_happened)."""
+    wanted = agent_plist(settings)
+    try:
+        installed = AGENT_PLIST.read_bytes()
+    except OSError:
+        installed = None
+    loaded, _ = agent_state()
+
+    if installed == wanted and loaded:
+        happened = "already running"
+    else:
+        if loaded:
+            agent_unload()
+        check_can_listen(settings)
+        rotate_log()
+        AGENT_PLIST.parent.mkdir(parents=True, exist_ok=True)
+        tmp = AGENT_PLIST.with_name(AGENT_PLIST.name + ".tmp")
+        tmp.write_bytes(wanted)
+        os.chmod(tmp, 0o644)
+        os.replace(str(tmp), str(AGENT_PLIST))
+        agent_load()
+        happened = "installed" if installed is None else ("updated" if installed != wanted else "started")
+
+    health = wait_for_backend(settings)
+    if not health:
+        raise startup_failure(settings)
+    if not token_accepted(settings, token):
+        # Running, but on an older token (it reads the token file only at start).
+        agent_restart()
+        time.sleep(1.5)
+        health = wait_for_backend(settings)
+        if not health or not token_accepted(settings, token):
+            raise Problem("The backend is running but does not accept this Mac's access token.",
+                          "Restart it:  %s stop && %s start\nIf that doesn't help:  %s logs"
+                          % (PROGRAM, PROGRAM, PROGRAM))
+    return health, happened
+
+
+# ───────────────────────────── pairing link, QR, page ─────────────────────────────
+
+def pairing_link(settings: Settings, token: str) -> str:
+    """hermesmobile://pair?v=1&name=…&url=…&url=…&token=…  (the format
+    Packages/HermesKit/Sources/HermesKit/HermesConnection.swift parses)."""
+    def enc(value: str) -> str:
+        return urllib.parse.quote(value, safe="-._~")  # everything else, `+` included, is percent-encoded
+
+    pairs = [("v", str(PAIRING_VERSION)), ("name", settings.name)]
+    pairs += [("url", url) for url in settings.urls]
+    pairs.append(("token", token))
+    return "%s://pair?%s" % (PAIRING_SCHEME, "&".join("%s=%s" % (key, enc(value)) for key, value in pairs))
+
+
+def render_qr(link: str) -> bytes:
+    """PNG bytes for the link. The link goes to the helper on stdin, and the
+    helper refuses to keep a code that does not read back identically."""
+    swift = shutil.which("swift") or "/usr/bin/swift"
+    if not QR_HELPER.exists():
+        raise Problem("The QR helper is missing: %s" % QR_HELPER,
+                      "Keep qr.swift next to hermes-mobile, or use --show-link and paste the link into the app.")
+    if not os.access(swift, os.X_OK):
+        raise Problem("Couldn't draw the pairing code: Swift is not installed on this Mac.",
+                      "Install Apple's command line tools:  xcode-select --install\n"
+                      "Or skip the code:  %s pair --show-link   and paste the link into the app." % PROGRAM)
+    ensure_home()
+    code, _, err = run_quiet([swift, str(QR_HELPER), "encode", str(PAIR_PNG_PATH)], timeout=180, stdin=link)
+    if code != 0:
+        raise Problem("Couldn't draw the pairing code (%s)." % (err.strip().splitlines() or ["swift failed"])[-1],
+                      "Or skip the code:  %s pair --show-link   and paste the link into the app." % PROGRAM)
+    os.chmod(PAIR_PNG_PATH, 0o600)
+    return PAIR_PNG_PATH.read_bytes()
+
+
+PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Pair Hermes Mobile</title>
+<style>
+  :root {
+    --page: #EEF3FA; --card: #FFFFFF; --ink: #0F172A; --muted: #475569; --faint: #64748B;
+    --line: #D8E1EE; --accent: #2563EB; --accent-soft: #DBEAFE; --warn: #B45309; --warn-soft: #FEF3C7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0B1220; --card: #111A2C; --ink: #E8EEF9; --muted: #A9B6CC; --faint: #8493AB;
+      --line: #22304A; --accent: #7AA7FF; --accent-soft: #17264A; --warn: #F5B453; --warn-soft: #2B2110;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--page); color: var(--ink);
+    font: 17px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    display: flex; align-items: center; justify-content: center; padding: 32px;
+  }
+  main {
+    width: 100%; max-width: 1040px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 28px; padding: 44px; display: grid; gap: 48px;
+    grid-template-columns: minmax(280px, 440px) 1fr; align-items: center;
+    box-shadow: 0 24px 60px -32px rgba(15, 23, 42, .35);
+  }
+  /* The code always sits on white, in either theme, so every camera reads it. */
+  .code { background: #FFFFFF; border-radius: 20px; padding: 10px; border: 1px solid var(--line); }
+  .code img { display: block; width: 100%; height: auto; image-rendering: pixelated; border-radius: 12px; }
+  .eyebrow {
+    margin: 0 0 10px; color: var(--accent); font-size: 13px; font-weight: 650;
+    letter-spacing: .08em; text-transform: uppercase;
+  }
+  h1 { margin: 0 0 6px; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; }
+  .mac { margin: 0 0 26px; color: var(--muted); font-size: 18px; }
+  .mac strong { color: var(--ink); font-weight: 600; }
+  ol { list-style: none; margin: 0 0 26px; padding: 0; counter-reset: step; display: grid; gap: 14px; }
+  ol li { counter-increment: step; display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: start; font-size: 19px; }
+  ol li::before {
+    content: counter(step); width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft);
+    color: var(--accent); font-weight: 700; font-size: 16px; display: grid; place-items: center;
+  }
+  ol li span { padding-top: 3px; }
+  .reach { margin: 0 0 22px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; }
+  .reach h2 { margin: 0 0 8px; font-size: 13px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+  .reach ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .reach code { font: 15px/1.4 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); overflow-wrap: anywhere; }
+  .reach small { color: var(--muted); font-size: 14px; margin-left: 8px; }
+  .reach p { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
+  .key { margin: 0; padding: 12px 16px; border-radius: 12px; background: var(--warn-soft); color: var(--warn); font-size: 15px; font-weight: 550; }
+  @media (max-width: 860px) {
+    body { padding: 16px; align-items: flex-start; }
+    main { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 24px; border-radius: 22px; }
+    main > * { min-width: 0; }
+    .code { max-width: 420px; width: 100%; margin: 0 auto; }
+    h1 { font-size: 28px; }
+  }
+  @media print { body { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="code"><img alt="Pairing code for Hermes Mobile" src="data:image/png;base64,__QR__"></div>
+  <div>
+    <p class="eyebrow">Hermes Mobile</p>
+    <h1>Pair your iPhone</h1>
+    <p class="mac">with Hermes on <strong>__NAME__</strong></p>
+    <ol>
+      <li><span>Open <strong>Hermes Mobile</strong> on your iPhone.</span></li>
+      <li><span>Tap <strong>Scan pairing code</strong>.</span></li>
+      <li><span>Point the camera at this code.</span></li>
+    </ol>
+    <div class="reach">
+      <h2>Your iPhone will reach this Mac at</h2>
+      <ul>__ADDRESSES__</ul>
+      <p>__REACH_NOTE__</p>
+    </div>
+    <p class="key">This code is a key to Hermes on this Mac. Don’t share it or screenshot it, and close this tab when you’re done.</p>
+  </div>
+</main>
+</body>
+</html>
+"""
+
+
+def reach_note(settings: Settings) -> str:
+    kinds = [kind for _, kind in settings.labelled_urls()]
+    if settings.mode == "lan" and "Tailscale" in kinds and len(kinds) > 1:
+        return ("The app uses whichever address answers. Away from this network it needs Tailscale connected "
+                "on the phone; on this network the connection is not encrypted.")
+    if settings.mode == "lan":
+        return "Works only while the phone is on this network. The connection is not encrypted."
+    if "Tailscale" in kinds:
+        return "Tailscale must be connected on the phone, at home or away."
+    if kinds == ["this Mac only"]:
+        return "Only this Mac can use this address (for example the iOS Simulator)."
+    return "The phone must be able to reach this address."
+
+
+def pairing_page(settings: Settings, png: bytes) -> bytes:
+    addresses = "".join(
+        "<li><code>%s</code><small>%s</small></li>" % (html.escape(url), html.escape(kind))
+        for url, kind in settings.labelled_urls())
+    page = (PAGE
+            .replace("__QR__", base64.b64encode(png).decode("ascii"))
+            .replace("__NAME__", html.escape(settings.name))
+            .replace("__ADDRESSES__", addresses)
+            .replace("__REACH_NOTE__", html.escape(reach_note(settings))))
+    return page.encode("utf-8")
+
+
+# ───────────────────────────── commands ─────────────────────────────
+
+def cmd_pair(args) -> int:
+    settings = resolve_settings(args)
+
+    if args.print_plist:
+        sys.stdout.write(agent_plist(settings).decode("utf-8"))
+        return EXIT_OK
+
+    heading("Hermes Mobile · pairing with %s" % settings.name)
+    previous_urls = load_saved().get("urls")
+    token, created = ensure_token()
+    done("Access token %s" % ("created" if created else "ready"))
+    save_settings(settings)
+
+    if settings.mode == "lan":
+        caution("Local network mode: on Wi-Fi or Ethernet the connection is NOT encrypted, so anyone on")
+        say("    this network could read it, access token included. Use it on networks you trust.")
+
+    if args.no_agent:
+        health = backend_health(settings)
+        if not health:
+            raise Problem("No backend is answering at %s." % probe_url(settings),
+                          "--no-agent expects one you started yourself, with:  %s run" % PROGRAM)
+        if not token_accepted(settings, token):
+            raise Problem("The backend at %s does not accept this access token." % probe_url(settings),
+                          "It was started with a different one. Start it with:  %s run" % PROGRAM)
+        done("Hermes %s answering at %s (not managed as a background service)"
+             % (health.get("displayVersion") or health.get("version") or "", probe_url(settings)))
+    else:
+        health, happened = ensure_service(settings, token)
+        done("Background service %s (starts when you log in)" % happened)
+        done("Hermes %s answering at %s"
+             % (health.get("displayVersion") or health.get("version") or "", probe_url(settings)))
+
+    if previous_urls and previous_urls != settings.urls:
+        caution("The address changed, so phones paired before now need to scan the new code.")
+
+    link = pairing_link(settings, token)
+    drew_code = True
+    try:
+        png = render_qr(link)
+    except Problem as problem:
+        if not args.show_link:
+            raise
+        drew_code = False
+        caution(problem.what)
+    if drew_code:
+        write_private(PAIR_HTML_PATH, pairing_page(settings, png))
+        if args.no_open:
+            done("Pairing code saved: %s" % PAIR_HTML_PATH)
+        else:
+            code, _, _ = run_quiet(["/usr/bin/open", str(PAIR_HTML_PATH)], timeout=15)
+            if code == 0:
+                done("Pairing code opened in your browser")
+            else:
+                caution("Couldn't open a browser. Open this file yourself: %s" % PAIR_HTML_PATH)
+
+    say()
+    if drew_code:
+        say("On your iPhone: open Hermes Mobile, tap “Scan pairing code”, and point it at the code.")
+    for url, kind in settings.labelled_urls():
+        say("  %s  (%s)" % (url, kind))
+    if any(kind == "Tailscale" for _, kind in settings.labelled_urls()):
+        say("Tailscale has to be connected on the phone.")
+    say()
+    say("The code is a key to Hermes on this Mac. Don't share or screenshot it.")
+    say("Close the browser tab when you're done.  Cut off every phone later:  %s rotate" % PROGRAM)
+
+    if args.show_link:
+        say()
+        say("Pairing link (contains the access token; treat it like a password):")
+        say(link)
+    return EXIT_OK
+
+
+def cmd_status(_args) -> int:
+    saved = load_saved()
+    loaded, pid = agent_state()
+    token = read_token()
+    heading("Hermes Mobile on %s" % (saved.get("name") or computer_name()))
+
+    if not saved or not token:
+        say("  Not set up yet.")
+        say()
+        say("Connect a phone:  %s pair" % PROGRAM)
+        return EXIT_FAIL
+
+    settings = Settings(saved.get("mode") or "tailscale", saved.get("bind") or "", int(saved.get("port") or DEFAULT_PORT),
+                        saved.get("name") or computer_name(), list(saved.get("urls") or []), saved.get("hermes") or "")
+    health = backend_health(settings) if settings.bind else None
+
+    rows = []
+    if loaded:
+        rows.append(("Background service", "on%s, starts when you log in" % (" (pid %d)" % pid if pid else "")))
+    elif AGENT_PLIST.exists():
+        rows.append(("Background service", "stopped   (turn on:  %s start)" % PROGRAM))
+    else:
+        rows.append(("Background service", "not installed   (%s pair)" % PROGRAM))
+
+    if health:
+        version = health.get("displayVersion") or health.get("version") or "unknown version"
+        accepted = token_accepted(settings, token)
+        rows.append(("Hermes backend", "answering, Hermes %s" % version))
+        rows.append(("Access token", ("accepted" if accepted else "NOT accepted by the backend (run: %s stop && %s start)"
+                                      % (PROGRAM, PROGRAM)) + ", created " + how_long_ago(time.time() - TOKEN_PATH.stat().st_mtime)))
+    else:
+        rows.append(("Hermes backend", "not answering at %s" % (probe_url(settings) if settings.bind else "?")))
+        rows.append(("Access token", "created " + how_long_ago(time.time() - TOKEN_PATH.stat().st_mtime)))
+
+    for index, (url, kind) in enumerate(settings.labelled_urls()):
+        rows.append(("Phones connect to" if index == 0 else "", "%s  (%s)" % (url, kind)))
+
+    if settings.mode == "tailscale":
+        current, reason = tailscale_ip()
+        if not current:
+            rows.append(("Tailscale", "not connected on this Mac" if reason == "down" else "not installed"))
+        elif current != settings.bind:
+            rows.append(("Tailscale", "this Mac's address is now %s; run %s pair to update" % (current, PROGRAM)))
+
+    width = max(len(label) for label, _ in rows)
+    for label, value in rows:
+        say("  %s  %s" % (label.ljust(width), value))
+    say()
+    if health:
+        say("Connect another phone:  %s pair" % PROGRAM)
+        return EXIT_OK
+    if loaded:
+        say("The service is on but the backend is not answering. Look at:  %s logs" % PROGRAM)
+    elif AGENT_PLIST.exists():
+        say("Turn phone access on:  %s start" % PROGRAM)
+    else:
+        say("Set it up and show the code:  %s pair" % PROGRAM)
+    return EXIT_FAIL
+
+
+def cmd_stop(_args) -> int:
+    loaded, _ = agent_state()
+    if not loaded:
+        say("Already stopped. Phones can't reach Hermes until you run:  %s start" % PROGRAM)
+        return EXIT_OK
+    agent_unload()
+    if agent_state()[0]:
+        raise Problem("The background service did not stop.", "Try again, or log out and back in.")
+    say("Stopped. Phones can't reach Hermes on this Mac until you run:  %s start" % PROGRAM)
+    say("Pairing is kept, so nothing has to be scanned again.")
+    return EXIT_OK
+
+
+def cmd_start(_args) -> int:
+    saved, token = load_saved(), read_token()
+    if not saved or not token or not AGENT_PLIST.exists():
+        raise Problem("Nothing to start yet: this Mac hasn't been set up for Hermes Mobile.",
+                      "Run:  %s pair" % PROGRAM)
+    settings = Settings(saved.get("mode") or "tailscale", saved.get("bind") or "", int(saved.get("port") or DEFAULT_PORT),
+                        saved.get("name") or computer_name(), list(saved.get("urls") or []), saved.get("hermes") or "")
+    loaded, _ = agent_state()
+    if not loaded:
+        check_can_listen(settings)
+        rotate_log()
+        agent_load()
+    health = wait_for_backend(settings)
+    if not health:
+        raise startup_failure(settings)
+    say("%s. Hermes %s is answering at %s." % (
+        "Already running" if loaded else "Started",
+        health.get("displayVersion") or health.get("version") or "", probe_url(settings)))
+    say("Paired phones can connect again.")
+    return EXIT_OK
+
+
+def cmd_rotate(_args) -> int:
+    saved = load_saved()
+    if not read_token() or not saved:
+        raise Problem("There is no access token to replace: this Mac hasn't been set up for Hermes Mobile.",
+                      "Run:  %s pair" % PROGRAM)
+    settings = Settings(saved.get("mode") or "tailscale", saved.get("bind") or "", int(saved.get("port") or DEFAULT_PORT),
+                        saved.get("name") or computer_name(), list(saved.get("urls") or []), saved.get("hermes") or "")
+    token = new_token()
+    for stale in (PAIR_HTML_PATH, PAIR_PNG_PATH):  # the old code no longer opens anything; don't leave it around
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    say("New access token created. The old one stops working now.")
+    loaded, _ = agent_state()
+    if loaded:
+        agent_restart()
+        time.sleep(1.5)
+        health = wait_for_backend(settings)
+        if not health or not token_accepted(settings, token):
+            raise Problem("The backend did not come back with the new token.",
+                          "Restart it:  %s stop && %s start   then check:  %s logs" % (PROGRAM, PROGRAM, PROGRAM))
+        say("Backend restarted.")
+    else:
+        say("The backend is stopped; it will use the new token when you run:  %s start" % PROGRAM)
+    say()
+    say("Every paired phone is now disconnected and must scan a new code:  %s pair" % PROGRAM)
+    return EXIT_OK
+
+
+def cmd_uninstall(args) -> int:
+    if not args.yes:
+        if not sys.stdin.isatty():
+            raise Problem("Uninstall needs a yes.", "Run:  %s uninstall --yes" % PROGRAM, EXIT_USAGE)
+        say("This removes Hermes Mobile's background service, access token and settings from this Mac.")
+        say("Paired phones stop working. Hermes itself and everything in ~/.hermes are not touched.")
+        try:
+            answer = input("Remove it? [y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in ("y", "yes"):
+            say("Nothing removed.")
+            return EXIT_OK
+    agent_unload()
+    if agent_state()[0]:
+        raise Problem("The background service did not stop, so nothing was removed.",
+                      "Try again, or log out and back in.")
+    try:
+        AGENT_PLIST.unlink()
+    except FileNotFoundError:
+        pass
+    shutil.rmtree(str(HOME_DIR), ignore_errors=True)
+    say("Removed the background service, access token and settings.")
+    say("Set it up again any time:  %s pair" % PROGRAM)
+    return EXIT_OK
+
+
+def cmd_logs(args) -> int:
+    if not LOG_PATH.exists():
+        say("No log yet. The backend writes one once it has been started:  %s pair" % PROGRAM)
+        return EXIT_OK
+    argv = ["/usr/bin/tail", "-n", str(max(1, args.lines))]
+    if args.follow:
+        argv.append("-f")
+    argv.append(str(LOG_PATH))
+    sys.stdout.flush()
+    os.execv(argv[0], argv)
+    return EXIT_OK  # not reached
+
+
+def cmd_run(args) -> int:
+    """Run the backend in this terminal, exactly as the background service would."""
+    settings = resolve_settings(args)
+    if agent_state()[0] and load_saved().get("port") == settings.port:
+        raise Problem("The background service is already running on port %d." % settings.port,
+                      "Stop it first (%s stop), or pick another port with --port." % PROGRAM)
+    check_can_listen(settings)
+    ensure_token()
+    save_settings(settings)
+    # launchd gives an agent a bare environment; mirror that so this is a faithful rehearsal.
+    env = {key: os.environ[key] for key in ("HOME", "USER", "LOGNAME", "SHELL", "TMPDIR") if key in os.environ}
+    env.update(service_environment(settings))
+    argv = serve_argv(settings)
+    sys.stderr.write("Hermes backend in the foreground at %s. Ctrl-C stops it.\n" % probe_url(settings))
+    sys.stderr.flush()
+    os.chdir(str(Path.home()))
+    os.execve(argv[0], argv, env)
+    return EXIT_OK  # not reached
+
+
+# ───────────────────────────── command line ─────────────────────────────
+
+def add_network_flags(parser) -> None:
+    lan = parser.add_mutually_exclusive_group()
+    lan.add_argument("--lan", dest="lan", action="store_true", default=None,
+                     help="also serve the local network (unencrypted there; home Wi-Fi only)")
+    lan.add_argument("--no-lan", dest="lan", action="store_false",
+                     help="go back to Tailscale only")
+    parser.add_argument("--host", metavar="IP", help="serve on this IPv4 address of this Mac instead")
+    parser.add_argument("--port", metavar="N", type=int, help="port to serve on (default %d)" % DEFAULT_PORT)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=PROGRAM,
+        description="Connect the Hermes Mobile iPhone app to Hermes on this Mac.",
+        epilog="With no command, `pair` runs: it sets everything up and shows the code to scan.")
+    parser.add_argument("--version", action="version", version="%s %s" % (PROGRAM, VERSION))
+    commands = parser.add_subparsers(dest="command", metavar="command")
+
+    pair = commands.add_parser("pair", help="show the pairing code (sets up and starts the backend first)",
+                               description="Make sure Hermes is reachable from your phone, then show the code to scan. "
+                                           "Without flags it keeps the address and port from last time.")
+    add_network_flags(pair)
+    pair.add_argument("--name", metavar="LABEL", help="what the app calls this Mac (default: its computer name)")
+    pair.add_argument("--show-link", action="store_true",
+                      help="also print the pairing link, to paste into the app (it contains the access token)")
+    pair.add_argument("--no-open", action="store_true", help="write the pairing page but don't open a browser")
+    pair.add_argument("--no-agent", action="store_true",
+                      help="don't manage the background service; use a backend you started with `run`")
+    pair.add_argument("--print-plist", action="store_true",
+                      help="print the launchd service that would be installed, change nothing")
+    pair.set_defaults(handler=cmd_pair)
+
+    commands.add_parser("status", help="is it running, and where").set_defaults(handler=cmd_status)
+    commands.add_parser("start", help="turn phone access back on").set_defaults(handler=cmd_start)
+    commands.add_parser("stop", help="turn phone access off (pairing is kept)").set_defaults(handler=cmd_stop)
+    commands.add_parser("rotate", help="replace the access token; every phone must pair again"
+                        ).set_defaults(handler=cmd_rotate)
+
+    uninstall = commands.add_parser("uninstall", help="remove the service, token and settings")
+    uninstall.add_argument("--yes", "-y", action="store_true", help="don't ask")
+    uninstall.set_defaults(handler=cmd_uninstall)
+
+    logs = commands.add_parser("logs", help="show the backend log")
+    logs.add_argument("-n", "--lines", type=int, default=40, metavar="N", help="how many lines (default 40)")
+    logs.add_argument("-f", "--follow", action="store_true", help="keep following")
+    logs.set_defaults(handler=cmd_logs)
+
+    run = commands.add_parser("run", help="run the backend in this terminal instead of as a service",
+                              description="Runs the backend in the foreground with the same command and environment "
+                                          "the background service uses. For testing; Ctrl-C stops it.")
+    add_network_flags(run)
+    run.set_defaults(handler=cmd_run)
+    return parser
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version")):
+        argv.insert(0, "pair")
+    args = build_parser().parse_args(argv)
+    if sys.platform != "darwin":
+        return report(Problem("This tool only runs on macOS.", "Run it on the Mac where Hermes lives."))
+    try:
+        return args.handler(args)
+    except Problem as problem:
+        return report(problem)
+    except KeyboardInterrupt:
+        sys.stderr.write("\n")
+        return EXIT_FAIL
+
+
+if __name__ == "__main__":
+    sys.exit(main())

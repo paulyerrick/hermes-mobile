@@ -1,0 +1,23 @@
+{
+ "profiles": [
+  {
+   "name": "default",
+   "path": "/Users/example/.hermes/path",
+   "is_default": true,
+   "model": "example-model",
+   "provider": "example-provider",
+   "has_env": true,
+   "skill_count": 0,
+   "gateway_running": true,
+   "description": "",
+   "description_auto": false,
+   "display_name": "",
+   "bot_title": "",
+   "ui_meta": {},
+   "distribution_name": null,
+   "distribution_version": null,
+   "distribution_source": null,
+   "has_alias": false
+  }
+ ]
+}

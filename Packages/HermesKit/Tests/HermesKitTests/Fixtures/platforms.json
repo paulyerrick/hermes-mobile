@@ -1,0 +1,215 @@
+{
+ "signature": "Example signature",
+ "env_path": "/Users/example/.hermes/env_path",
+ "gateway_start_command": "Example gateway start command",
+ "platforms": [
+  {
+   "id": "telegram",
+   "name": "Telegram",
+   "description": "Example description",
+   "docs_url": "https://example.com/docs_url",
+   "enabled": true,
+   "configured": true,
+   "gateway_running": true,
+   "state": "connected",
+   "error_code": null,
+   "error_message": null,
+   "updated_at": "2026-01-02T09:01:00.123456+00:00",
+   "home_channel": {
+    "platform": "telegram",
+    "chat_id": "1000000001",
+    "name": "Home"
+   },
+   "env_vars": [
+    {
+     "key": "TELEGRAM_SETTING_1",
+     "required": true,
+     "is_set": true,
+     "redacted_value": "abc…xyz",
+     "value": null,
+     "description": "Example description",
+     "prompt": "Example prompt",
+     "help": "",
+     "url": "https://example.com/url",
+     "is_password": true,
+     "is_list": false,
+     "advanced": false
+    },
+    {
+     "key": "TELEGRAM_SETTING_2",
+     "required": false,
+     "is_set": true,
+     "redacted_value": "abc…xyz",
+     "value": null,
+     "description": "Example description",
+     "prompt": "Example prompt",
+     "help": "",
+     "url": "https://example.com/url",
+     "is_password": false,
+     "is_list": true,
+     "advanced": false
+    }
+   ],
+   "disabled_by_relay": false,
+   "relay_fronted": false,
+   "relay_exclusive": false,
+   "ingress_url": null
+  },
+  {
+   "id": "slack",
+   "name": "Slack",
+   "description": "Example description",
+   "docs_url": "https://example.com/docs_url",
+   "enabled": true,
+   "configured": true,
+   "gateway_running": true,
+   "state": "connected",
+   "error_code": null,
+   "error_message": null,
+   "updated_at": "2026-01-03T09:02:00.123456+00:00",
+   "home_channel": null,
+   "env_vars": [
+    {
+     "key": "SLACK_SETTING_1",
+     "required": false,
+     "is_set": false,
+     "redacted_value": null,
+     "value": null,
+     "description": "Example description",
+     "prompt": "Example prompt",
+     "help": "",
+     "url": null,
+     "is_password": false,
+     "is_list": false,
+     "advanced": false
+    },
+    {
+     "key": "SLACK_SETTING_2",
+     "required": false,
+     "is_set": false,
+     "redacted_value": null,
+     "value": null,
+     "description": "Example description",
+     "prompt": "Example prompt",
+     "help": "",
+     "url": null,
+     "is_password": false,
+     "is_list": false,
+     "advanced": false
+    }
+   ],
+   "disabled_by_relay": false,
+   "relay_fronted": false,
+   "relay_exclusive": false,
+   "ingress_url": null
+  },
+  {
+   "id": "discord",
+   "name": "Discord",
+   "description": "Example description",
+   "docs_url": "https://example.com/docs_url",
+   "enabled": false,
+   "configured": false,
+   "gateway_running": true,
+   "state": "disabled",
+   "error_code": null,
+   "error_message": null,
+   "updated_at": null,
+   "home_channel": null,
+   "env_vars": [
+    {
+     "key": "DISCORD_SETTING_1",
+     "required": true,
+     "is_set": false,
+     "redacted_value": null,
+     "value": null,
+     "description": "Example description",
+     "prompt": "Example prompt",
+     "help": "",
+     "url": "https://example.com/url",
+     "is_password": true,
+     "is_list": false,
+     "advanced": false
+    },
+    {
+     "key": "DISCORD_SETTING_2",
+     "required": false,
+     "is_set": false,
+     "redacted_value": null,
+     "value": null,
+     "description": "Example description",
+     "prompt": "Example prompt",
+     "help": "",
+     "url": null,
+     "is_password": false,
+     "is_list": true,
+     "advanced": false
+    }
+   ],
+   "disabled_by_relay": false,
+   "relay_fronted": false,
+   "relay_exclusive": false,
+   "ingress_url": null
+  },
+  {
+   "id": "webhook",
+   "name": "Webhooks",
+   "description": "Example description",
+   "docs_url": "https://example.com/docs_url",
+   "enabled": false,
+   "configured": false,
+   "gateway_running": true,
+   "state": "disabled",
+   "error_code": null,
+   "error_message": null,
+   "updated_at": null,
+   "home_channel": null,
+   "env_vars": [
+    {
+     "key": "WEBHOOK_SETTING_1",
+     "required": true,
+     "is_set": false,
+     "redacted_value": null,
+     "value": null,
+     "description": "Example description",
+     "prompt": "Example prompt",
+     "help": "Example help",
+     "url": "https://example.com/url",
+     "is_password": true,
+     "is_list": false,
+     "advanced": false
+    },
+    {
+     "key": "WEBHOOK_SETTING_2",
+     "required": true,
+     "is_set": false,
+     "redacted_value": null,
+     "value": null,
+     "description": "Example description",
+     "prompt": "Example prompt",
+     "help": "Example help",
+     "url": "https://example.com/url",
+     "is_password": true,
+     "is_list": false,
+     "advanced": false
+    }
+   ],
+   "disabled_by_relay": false,
+   "relay_fronted": false,
+   "relay_exclusive": false,
+   "ingress_url": null
+  }
+ ],
+ "available": [
+  {
+   "name": "example-platform",
+   "title": "Example title",
+   "badge": "Example badge",
+   "summary": "Example summary",
+   "disclosure": "",
+   "blocked": "",
+   "install_command": "Example install command",
+   "blocked_reason": ""
+  }
+ ]
+}

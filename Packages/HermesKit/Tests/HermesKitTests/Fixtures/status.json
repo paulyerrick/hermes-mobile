@@ -1,0 +1,116 @@
+{
+ "version": "0.0.0",
+ "release_date": "Example release date",
+ "import_keep_host": 1,
+ "config_version": 104,
+ "latest_config_version": 104,
+ "can_update_hermes": true,
+ "gateway_running": true,
+ "gateway_state": "running",
+ "gateway_platforms": {
+  "telegram": {
+   "state": "connected",
+   "error_code": null,
+   "error_message": null,
+   "updated_at": "2026-01-02T09:01:00.123456+00:00",
+   "needs_attention": false,
+   "retrying_since": null
+  },
+  "webhook": {
+   "state": "connected",
+   "error_code": null,
+   "error_message": null,
+   "updated_at": "2026-01-03T09:02:00.123456+00:00",
+   "needs_attention": false,
+   "retrying_since": null,
+   "listener_base": "https://example.com/listener_base"
+  },
+  "slack": {
+   "state": "connected",
+   "error_code": null,
+   "error_message": null,
+   "updated_at": "2026-01-04T09:03:00.123456+00:00",
+   "needs_attention": false,
+   "retrying_since": null
+  }
+ },
+ "gateway_exit_reason": null,
+ "gateway_updated_at": "2026-01-05T09:04:00.123456+00:00",
+ "gateway_heartbeat_stale_s": null,
+ "gateway_shared_with": [],
+ "active_agents": 1,
+ "gateway_busy": true,
+ "gateway_drainable": true,
+ "restart_drain_timeout": 0.0,
+ "active_sessions": 2,
+ "auth_required": false,
+ "auth_providers": [
+  "Example auth providers"
+ ],
+ "auth_flows": [],
+ "peer_access": 0,
+ "nous_session_valid": "Example nous session valid",
+ "install_id": "id-0001",
+ "shared_profile_warning": false,
+ "components": {
+  "gateway": {
+   "status": "ok",
+   "state": "running"
+  },
+  "dashboard": {
+   "status": "ok",
+   "recent_unhandled_errors": 0,
+   "last_error_at": null,
+   "selftest": "unknown"
+  },
+  "storage": {
+   "status": "ok"
+  },
+  "platforms": {
+   "status": "ok",
+   "configured": 3,
+   "connected": 3
+  }
+ },
+ "overall": "ok",
+ "memory": {
+  "pressure": "unknown",
+  "gateway_rss_mb": null,
+  "system_total_mb": null,
+  "system_available_mb": null,
+  "swap_used_mb": null,
+  "sampled_at": null,
+  "last_boot_unclean": false,
+  "last_boot_suspected_oom": false,
+  "last_boot_watchdog_exit": false,
+  "last_boot_memory_starved": false,
+  "last_boot_oom_kill": null,
+  "boot_id": "id-0002"
+ },
+ "disk": {
+  "pressure": "ok",
+  "total_mb": 146,
+  "free_mb": 148,
+  "used_percent": 4.6
+ },
+ "profiles": [
+  "default"
+ ],
+ "parked_profiles": [],
+ "isolated_profile": null,
+ "gateway_mode": "single",
+ "multiplex_standalone_reason": null,
+ "hermes_home": "/Users/example/.hermes/hermes_home",
+ "config_path": "/Users/example/.hermes/config_path",
+ "env_path": "/Users/example/.hermes/env_path",
+ "gateway_pid": 4242,
+ "gateway_health_url": null,
+ "gateways": [
+  {
+   "profile": "default",
+   "ports": {
+    "webhook": 4242
+   }
+  }
+ ]
+}

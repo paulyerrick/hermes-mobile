@@ -1,0 +1,62 @@
+{
+ "models": [
+  {
+   "model": "example-model",
+   "provider": "example-provider",
+   "input_tokens": 131,
+   "output_tokens": 109,
+   "cache_read_tokens": 143,
+   "reasoning_tokens": 0,
+   "estimated_cost": 0,
+   "actual_cost": 0.0,
+   "sessions": 135,
+   "api_calls": 105,
+   "tool_calls": 116,
+   "last_used_at": 1790000600.25,
+   "avg_tokens_per_session": 2.57,
+   "capabilities": {
+    "supports_tools": true,
+    "supports_vision": false,
+    "supports_reasoning": true,
+    "context_window": 100,
+    "max_output_tokens": 122,
+    "model_family": "Example model family"
+   }
+  },
+  {
+   "model": "example-model",
+   "provider": "example-provider",
+   "input_tokens": 109,
+   "output_tokens": 136,
+   "cache_read_tokens": 134,
+   "reasoning_tokens": 0,
+   "estimated_cost": 0,
+   "actual_cost": 0.0,
+   "sessions": 124,
+   "api_calls": 130,
+   "tool_calls": 104,
+   "last_used_at": 1790001200.25,
+   "avg_tokens_per_session": 2.29,
+   "capabilities": {
+    "supports_tools": true,
+    "supports_vision": true,
+    "supports_reasoning": true,
+    "context_window": 100,
+    "max_output_tokens": 122,
+    "model_family": "Example model family"
+   }
+  }
+ ],
+ "totals": {
+  "total_input": 139,
+  "total_output": 139,
+  "total_cache_read": 104,
+  "total_reasoning": 0,
+  "total_estimated_cost": 0.0,
+  "total_actual_cost": 0,
+  "total_sessions": 109,
+  "total_api_calls": 125,
+  "distinct_models": 2
+ },
+ "period_days": 7
+}

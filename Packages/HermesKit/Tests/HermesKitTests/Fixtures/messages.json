@@ -1,0 +1,635 @@
+{
+ "session_id": "id-0001",
+ "profile": "default",
+ "messages": [
+  {
+   "id": 1001,
+   "session_id": "id-0001",
+   "role": "user",
+   "content": "Example user message.",
+   "tool_call_id": null,
+   "tool_calls": null,
+   "tool_name": null,
+   "effect_disposition": null,
+   "timestamp": 1790000600.25,
+   "token_count": null,
+   "finish_reason": null,
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": "Example platform message id",
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": {
+    "gateway_input_owner": "id-0002",
+    "submission_id": "id-0003"
+   },
+   "message_uid": "id-0004",
+   "absorbed_message_uids": null,
+   "tool_call_uids": null,
+   "tool_call_uid": null
+  },
+  {
+   "id": 1002,
+   "session_id": "id-0001",
+   "role": "assistant",
+   "content": "",
+   "tool_call_id": null,
+   "tool_calls": [
+    {
+     "id": "id-0005",
+     "call_id": "id-0005",
+     "response_item_id": "id-0006",
+     "type": "function",
+     "function": {
+      "name": "name-0007",
+      "arguments": "{\"query\": \"example\", \"limit\": 5}"
+     }
+    }
+   ],
+   "tool_name": null,
+   "effect_disposition": null,
+   "timestamp": 1790001200.25,
+   "token_count": null,
+   "finish_reason": "tool_calls",
+   "reasoning": "Example reasoning",
+   "reasoning_content": "Example reasoning content",
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0008",
+   "absorbed_message_uids": null,
+   "tool_call_uids": "id-0009",
+   "tool_call_uid": null,
+   "tool_call_labels": {
+    "id-0005": [
+     {
+      "kind": "tool",
+      "app": "Example app",
+      "action": "Example action",
+      "emoji": "Example emoji",
+      "text": "Example text",
+      "name": "name-0007",
+      "preview": ""
+     }
+    ]
+   }
+  },
+  {
+   "id": 1003,
+   "session_id": "id-0001",
+   "role": "tool",
+   "content": "{\"success\": true, \"output\": \"example output\"}",
+   "tool_call_id": "id-0005",
+   "tool_calls": null,
+   "tool_name": "Example tool name",
+   "effect_disposition": null,
+   "timestamp": 1790001800.25,
+   "token_count": null,
+   "finish_reason": null,
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0010",
+   "absorbed_message_uids": null,
+   "tool_call_uids": null,
+   "tool_call_uid": "id-0011"
+  },
+  {
+   "id": 1004,
+   "session_id": "id-0001",
+   "role": "assistant",
+   "content": "",
+   "tool_call_id": null,
+   "tool_calls": [
+    {
+     "id": "id-0012",
+     "call_id": "id-0012",
+     "response_item_id": "id-0013",
+     "type": "function",
+     "function": {
+      "name": "name-0014",
+      "arguments": "{\"query\": \"example\", \"limit\": 5}"
+     }
+    }
+   ],
+   "tool_name": null,
+   "effect_disposition": null,
+   "timestamp": 1790002400.25,
+   "token_count": null,
+   "finish_reason": "tool_calls",
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0015",
+   "absorbed_message_uids": null,
+   "tool_call_uids": "id-0016",
+   "tool_call_uid": null,
+   "tool_call_labels": {
+    "id-0012": [
+     {
+      "kind": "tool",
+      "app": "Example app",
+      "action": "Example action",
+      "emoji": "Example emoji",
+      "text": "Example text",
+      "name": "name-0014",
+      "preview": ""
+     }
+    ]
+   }
+  },
+  {
+   "id": 1005,
+   "session_id": "id-0001",
+   "role": "tool",
+   "content": "{\"success\": true, \"output\": \"example output\"}",
+   "tool_call_id": "id-0012",
+   "tool_calls": null,
+   "tool_name": "Example tool name",
+   "effect_disposition": null,
+   "timestamp": 1790003000.25,
+   "token_count": null,
+   "finish_reason": null,
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0017",
+   "absorbed_message_uids": null,
+   "tool_call_uids": null,
+   "tool_call_uid": "id-0018"
+  },
+  {
+   "id": 1006,
+   "session_id": "id-0001",
+   "role": "assistant",
+   "content": "",
+   "tool_call_id": null,
+   "tool_calls": [
+    {
+     "id": "id-0019",
+     "call_id": "id-0019",
+     "response_item_id": "id-0020",
+     "type": "function",
+     "function": {
+      "name": "name-0021",
+      "arguments": "{\"query\": \"example\", \"limit\": 5}"
+     }
+    }
+   ],
+   "tool_name": null,
+   "effect_disposition": null,
+   "timestamp": 1790003600.25,
+   "token_count": null,
+   "finish_reason": "tool_calls",
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0022",
+   "absorbed_message_uids": null,
+   "tool_call_uids": "id-0023",
+   "tool_call_uid": null,
+   "tool_call_labels": {
+    "id-0019": [
+     {
+      "kind": "tool",
+      "app": "Example app",
+      "action": "",
+      "emoji": "Example emoji",
+      "text": "Example text",
+      "name": "name-0024",
+      "preview": "Example preview"
+     }
+    ]
+   }
+  },
+  {
+   "id": 1007,
+   "session_id": "id-0001",
+   "role": "tool",
+   "content": "{\"success\": true, \"output\": \"example output\"}",
+   "tool_call_id": "id-0019",
+   "tool_calls": null,
+   "tool_name": "Example tool name",
+   "effect_disposition": null,
+   "timestamp": 1790004200.25,
+   "token_count": null,
+   "finish_reason": null,
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0025",
+   "absorbed_message_uids": null,
+   "tool_call_uids": null,
+   "tool_call_uid": "id-0026"
+  },
+  {
+   "id": 1008,
+   "session_id": "id-0001",
+   "role": "assistant",
+   "content": "Example **assistant** reply.",
+   "tool_call_id": null,
+   "tool_calls": [
+    {
+     "id": "id-0027",
+     "call_id": "id-0027",
+     "response_item_id": "id-0028",
+     "type": "function",
+     "function": {
+      "name": "name-0021",
+      "arguments": "{\"query\": \"example\", \"limit\": 5}"
+     }
+    },
+    {
+     "id": "id-0029",
+     "call_id": "id-0029",
+     "response_item_id": "id-0030",
+     "type": "function",
+     "function": {
+      "name": "name-0021",
+      "arguments": "{\"query\": \"example\", \"limit\": 5}"
+     }
+    }
+   ],
+   "tool_name": null,
+   "effect_disposition": null,
+   "timestamp": 1790004800.25,
+   "token_count": null,
+   "finish_reason": "tool_calls",
+   "reasoning": "Example reasoning",
+   "reasoning_content": "Example reasoning content",
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0031",
+   "absorbed_message_uids": null,
+   "tool_call_uids": "id-0032",
+   "tool_call_uid": null,
+   "tool_call_labels": {
+    "id-0027": [
+     {
+      "kind": "tool",
+      "app": "Example app",
+      "action": "",
+      "emoji": "Example emoji",
+      "text": "Example text",
+      "name": "name-0024",
+      "preview": "Example preview"
+     }
+    ],
+    "id-0029": [
+     {
+      "kind": "tool",
+      "app": "Example app",
+      "action": "",
+      "emoji": "Example emoji",
+      "text": "Example text",
+      "name": "name-0024",
+      "preview": "Example preview"
+     }
+    ]
+   }
+  },
+  {
+   "id": 1009,
+   "session_id": "id-0001",
+   "role": "tool",
+   "content": "{\"success\": true, \"output\": \"example output\"}",
+   "tool_call_id": "id-0027",
+   "tool_calls": null,
+   "tool_name": "Example tool name",
+   "effect_disposition": null,
+   "timestamp": 1790005400.25,
+   "token_count": null,
+   "finish_reason": null,
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0033",
+   "absorbed_message_uids": null,
+   "tool_call_uids": null,
+   "tool_call_uid": "id-0034"
+  },
+  {
+   "id": 1010,
+   "session_id": "id-0001",
+   "role": "tool",
+   "content": "{\"success\": true, \"output\": \"example output\"}",
+   "tool_call_id": "id-0029",
+   "tool_calls": null,
+   "tool_name": "Example tool name",
+   "effect_disposition": null,
+   "timestamp": 1790006000.25,
+   "token_count": null,
+   "finish_reason": null,
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0035",
+   "absorbed_message_uids": null,
+   "tool_call_uids": null,
+   "tool_call_uid": "id-0036"
+  },
+  {
+   "id": 1011,
+   "session_id": "id-0001",
+   "role": "assistant",
+   "content": "Example **assistant** reply.",
+   "tool_call_id": null,
+   "tool_calls": [
+    {
+     "id": "id-0037",
+     "call_id": "id-0037",
+     "response_item_id": "id-0038",
+     "type": "function",
+     "function": {
+      "name": "name-0021",
+      "arguments": "{\"query\": \"example\", \"limit\": 5}"
+     }
+    },
+    {
+     "id": "id-0039",
+     "call_id": "id-0039",
+     "response_item_id": "id-0040",
+     "type": "function",
+     "function": {
+      "name": "name-0041",
+      "arguments": "{\"query\": \"example\", \"limit\": 5}"
+     }
+    }
+   ],
+   "tool_name": null,
+   "effect_disposition": null,
+   "timestamp": 1790006600.25,
+   "token_count": null,
+   "finish_reason": "tool_calls",
+   "reasoning": "Example reasoning",
+   "reasoning_content": "Example reasoning content",
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0042",
+   "absorbed_message_uids": null,
+   "tool_call_uids": "id-0043",
+   "tool_call_uid": null,
+   "tool_call_labels": {
+    "id-0037": [
+     {
+      "kind": "tool",
+      "app": "Example app",
+      "action": "",
+      "emoji": "Example emoji",
+      "text": "Example text",
+      "name": "name-0024",
+      "preview": "Example preview"
+     }
+    ]
+   }
+  },
+  {
+   "id": 1012,
+   "session_id": "id-0001",
+   "role": "tool",
+   "content": "{\"success\": true, \"output\": \"example output\"}",
+   "tool_call_id": "id-0037",
+   "tool_calls": null,
+   "tool_name": "Example tool name",
+   "effect_disposition": null,
+   "timestamp": 1790007200.25,
+   "token_count": null,
+   "finish_reason": null,
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0044",
+   "absorbed_message_uids": null,
+   "tool_call_uids": null,
+   "tool_call_uid": "id-0045"
+  },
+  {
+   "id": 1013,
+   "session_id": "id-0001",
+   "role": "tool",
+   "content": "{\"success\": true, \"output\": \"example output\"}",
+   "tool_call_id": "id-0039",
+   "tool_calls": null,
+   "tool_name": "Example tool name",
+   "effect_disposition": null,
+   "timestamp": 1790007800.25,
+   "token_count": null,
+   "finish_reason": null,
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0046",
+   "absorbed_message_uids": null,
+   "tool_call_uids": null,
+   "tool_call_uid": "id-0047"
+  },
+  {
+   "id": 1014,
+   "session_id": "id-0001",
+   "role": "assistant",
+   "content": "Example **assistant** reply.",
+   "tool_call_id": null,
+   "tool_calls": [
+    {
+     "id": "id-0048",
+     "call_id": "id-0048",
+     "response_item_id": "id-0049",
+     "type": "function",
+     "function": {
+      "name": "name-0021",
+      "arguments": "{\"query\": \"example\", \"limit\": 5}"
+     }
+    },
+    {
+     "id": "id-0050",
+     "call_id": "id-0050",
+     "response_item_id": "id-0051",
+     "type": "function",
+     "function": {
+      "name": "name-0052",
+      "arguments": "{\"query\": \"example\", \"limit\": 5}"
+     }
+    }
+   ],
+   "tool_name": null,
+   "effect_disposition": null,
+   "timestamp": 1790008400.25,
+   "token_count": null,
+   "finish_reason": "tool_calls",
+   "reasoning": "Example reasoning",
+   "reasoning_content": "Example reasoning content",
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0053",
+   "absorbed_message_uids": null,
+   "tool_call_uids": "id-0054",
+   "tool_call_uid": null,
+   "tool_call_labels": {
+    "id-0048": [
+     {
+      "kind": "tool",
+      "app": "Example app",
+      "action": "",
+      "emoji": "Example emoji",
+      "text": "Example text",
+      "name": "name-0024",
+      "preview": "Example preview"
+     }
+    ]
+   }
+  },
+  {
+   "id": 1015,
+   "session_id": "id-0001",
+   "role": "tool",
+   "content": "{\"success\": true, \"output\": \"example output\"}",
+   "tool_call_id": "id-0048",
+   "tool_calls": null,
+   "tool_name": "Example tool name",
+   "effect_disposition": null,
+   "timestamp": 1790009000.25,
+   "token_count": null,
+   "finish_reason": null,
+   "reasoning": null,
+   "reasoning_content": null,
+   "reasoning_details": null,
+   "codex_reasoning_items": null,
+   "codex_message_items": null,
+   "platform_message_id": null,
+   "observed": 0,
+   "active": 1,
+   "compacted": 0,
+   "api_content": null,
+   "display_kind": null,
+   "display_metadata": null,
+   "message_uid": "id-0055",
+   "absorbed_message_uids": null,
+   "tool_call_uids": null,
+   "tool_call_uid": "id-0056"
+  }
+ ],
+ "pagination": {
+  "limit": 110,
+  "offset": 0,
+  "order": "latest",
+  "returned": 15
+ }
+}

@@ -1,0 +1,59 @@
+{
+ "servers": [
+  {
+   "name": "name-0001",
+   "transport": "http",
+   "url": "https://example.com/url",
+   "command": null,
+   "args": [],
+   "env": {},
+   "auth": "Example auth",
+   "enabled": true,
+   "tools": null,
+   "source": "config",
+   "plugin": null
+  },
+  {
+   "name": "name-0002",
+   "transport": "http",
+   "url": "https://example.com/url",
+   "command": null,
+   "args": [],
+   "env": {},
+   "auth": "Example auth",
+   "enabled": true,
+   "tools": null,
+   "source": "config",
+   "plugin": null
+  },
+  {
+   "name": "name-0003",
+   "transport": "stdio",
+   "url": null,
+   "command": "Example command",
+   "args": [
+    "Example args",
+    "Example args"
+   ],
+   "env": {},
+   "auth": null,
+   "enabled": true,
+   "tools": null,
+   "source": "config",
+   "plugin": null
+  },
+  {
+   "name": "name-0004",
+   "transport": "http",
+   "url": "https://example.com/url",
+   "command": null,
+   "args": [],
+   "env": {},
+   "auth": "Example auth",
+   "enabled": true,
+   "tools": null,
+   "source": "config",
+   "plugin": null
+  }
+ ]
+}

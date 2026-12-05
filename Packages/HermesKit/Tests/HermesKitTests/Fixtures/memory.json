@@ -1,0 +1,45 @@
+{
+ "active": "",
+ "providers": [
+  {
+   "name": "name-0001",
+   "description": "Example description",
+   "available": false,
+   "configured": true,
+   "status": "unavailable",
+   "setup": {
+    "pip_dependencies": [],
+    "python_dependencies_declared": false,
+    "external_dependencies": [
+     {
+      "name": "name-0002",
+      "install": "Example install",
+      "check": "Example check"
+     }
+    ],
+    "required_env": [],
+    "dependencies_installed": false
+   }
+  },
+  {
+   "name": "name-0003",
+   "description": "Example description",
+   "available": false,
+   "configured": false,
+   "status": "needs_config",
+   "setup": {
+    "pip_dependencies": [],
+    "python_dependencies_declared": false,
+    "external_dependencies": [],
+    "required_env": [
+     "Example required env"
+    ],
+    "dependencies_installed": true
+   }
+  }
+ ],
+ "builtin_files": {
+  "memory": 103,
+  "user": 143
+ }
+}

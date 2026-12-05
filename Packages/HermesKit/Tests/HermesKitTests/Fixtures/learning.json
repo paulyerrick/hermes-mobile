@@ -1,0 +1,186 @@
+{
+ "nodes": [
+  {
+   "id": "id-0001",
+   "label": "Example label",
+   "kind": "skill",
+   "timestamp": 1790000600,
+   "category": "example-category",
+   "useCount": 6,
+   "state": "active",
+   "createdBy": "agent",
+   "pinned": false
+  },
+  {
+   "id": "id-0002",
+   "label": "Example label",
+   "kind": "skill",
+   "timestamp": 1790001200,
+   "category": "example-category",
+   "useCount": 135,
+   "state": "active",
+   "createdBy": null,
+   "pinned": false
+  },
+  {
+   "id": "id-0003",
+   "label": "Example label",
+   "kind": "skill",
+   "timestamp": 1790001800,
+   "category": "example-category",
+   "useCount": 4,
+   "state": "active",
+   "createdBy": null,
+   "pinned": false
+  },
+  {
+   "id": "id-0004",
+   "label": "Example label",
+   "kind": "skill",
+   "timestamp": 1790002400,
+   "category": "example-category",
+   "useCount": 3,
+   "state": "active",
+   "createdBy": "agent",
+   "pinned": false
+  },
+  {
+   "id": "memory:memory:0:000000000005",
+   "label": "Example label",
+   "kind": "memory",
+   "memorySource": "memory",
+   "timestamp": 1790003000,
+   "category": "example-category",
+   "useCount": 0,
+   "state": "active",
+   "createdBy": "memory",
+   "pinned": false
+  },
+  {
+   "id": "memory:memory:1:000000000006",
+   "label": "Example label",
+   "kind": "memory",
+   "memorySource": "memory",
+   "timestamp": 1790003600,
+   "category": "example-category",
+   "useCount": 0,
+   "state": "active",
+   "createdBy": "memory",
+   "pinned": false
+  },
+  {
+   "id": "memory:memory:2:000000000007",
+   "label": "Example label",
+   "kind": "memory",
+   "memorySource": "memory",
+   "timestamp": 1790004200,
+   "category": "example-category",
+   "useCount": 0,
+   "state": "active",
+   "createdBy": "memory",
+   "pinned": false
+  },
+  {
+   "id": "memory:profile:22:000000000008",
+   "label": "Example label",
+   "kind": "memory",
+   "memorySource": "profile",
+   "timestamp": 1790004800,
+   "category": "example-category",
+   "useCount": 0,
+   "state": "active",
+   "createdBy": "memory",
+   "pinned": false
+  },
+  {
+   "id": "id-0009",
+   "label": "Example label",
+   "kind": "skill",
+   "timestamp": 1790005400,
+   "category": "example-category",
+   "useCount": 139,
+   "state": "active",
+   "createdBy": null,
+   "pinned": false
+  },
+  {
+   "id": "id-0010",
+   "label": "Example label",
+   "kind": "skill",
+   "timestamp": 1790006000,
+   "category": "example-category",
+   "useCount": 9,
+   "state": "stale",
+   "createdBy": "agent",
+   "pinned": false
+  }
+ ],
+ "edges": [
+  {
+   "source": "id-0001",
+   "target": "id-0002"
+  },
+  {
+   "source": "id-0003",
+   "target": "id-0004"
+  }
+ ],
+ "clusters": [
+  {
+   "category": "example-category",
+   "count": 134
+  },
+  {
+   "category": "example-category",
+   "count": 7
+  },
+  {
+   "category": "example-category",
+   "count": 3
+  }
+ ],
+ "memory": [
+  {
+   "source": "memory",
+   "timestamp": 1790006600,
+   "title": "Example title",
+   "body": "Example body",
+   "fingerprint": "000000000005"
+  },
+  {
+   "source": "memory",
+   "timestamp": 1790007200,
+   "title": "Example title",
+   "body": "Example body",
+   "fingerprint": "000000000006"
+  },
+  {
+   "source": "memory",
+   "timestamp": 1790007800,
+   "title": "Example title",
+   "body": "Example body",
+   "fingerprint": "000000000007"
+  },
+  {
+   "source": "profile",
+   "timestamp": 1790008400,
+   "title": "Example title",
+   "body": "Example body",
+   "fingerprint": "000000000008"
+  }
+ ],
+ "stats": {
+  "nodes": 134,
+  "related_edges": 7,
+  "edges_per_node": 0.21,
+  "linked_nodes": 12,
+  "isolated_pct": 4.7,
+  "categories": 18,
+  "agent_created": 15,
+  "used": 132,
+  "top_categories": [],
+  "memory_nodes": 134,
+  "memory_skill_edges": 141,
+  "learned_skills": 134
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "enabled": true,
+ "base_url": "https://example.com/base_url",
+ "subscriptions": [
+  {
+   "name": "name-0001",
+   "description": "Example description",
+   "events": [],
+   "deliver": "telegram",
+   "deliver_only": false,
+   "prompt": "",
+   "script": "",
+   "skills": [],
+   "created_at": "2026-01-02T09:01:00Z",
+   "url": "https://example.com/url",
+   "signature": null,
+   "secret_set": true,
+   "enabled": true
+  }
+ ]
+}
