@@ -116,6 +116,9 @@ for device in devices:
     connection = device.get("connectionProperties", {})
     if hardware.get("platform") != "iOS":
         continue
+    # Recent Xcode lists simulators here too ("simulated"); only real devices can take this build.
+    if hardware.get("reality", "physical") != "physical":
+        continue
     name = properties.get("name", "")
     if wanted:
         if wanted not in (name.lower(), device.get("identifier", "").lower(), hardware.get("udid", "").lower()):
