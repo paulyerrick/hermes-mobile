@@ -219,10 +219,12 @@ struct BotEditSheet: View {
         case .tools: path = [.tools]
         case .confirmModel:
             // Only ever with canned data: it saves.
+            #if DEBUG
             guard store.backend?.isSample == true else { return }
             form?.provider = BotsSampleBackend.expensiveModel.provider
             form?.model = BotsSampleBackend.expensiveModel.model
             await save()
+            #endif
         case .runSave:
             form?.title = "Release captain"
             form?.description = "Reviews pull requests, explains failing builds and drafts the release notes every Friday."
