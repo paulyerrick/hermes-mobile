@@ -248,7 +248,7 @@ if ! profile_covers_phone; then
 fi
 
 # --- Install and open -------------------------------------------------------
-echo "Installing on $DEVICE_NAME…"
+echo "Installing on ${DEVICE_NAME}…"
 # The selected Xcode may lack the disk image for a newer iOS (devicectl lists the
 # phone as "connected (no DDI)"); the Xcode that built the app has it, so retry with that.
 DEVICE_DEV="$SELECTED_DEV"
