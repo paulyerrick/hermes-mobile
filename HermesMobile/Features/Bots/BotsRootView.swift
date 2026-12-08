@@ -36,11 +36,11 @@ struct BotsRootView: View {
     }
 
     var body: some View {
-        LoaderView(store.bots, loadingLabel: "Loading bots…", retry: reload) { bots in
+        LoaderView(store.bots, loadingLabel: "Loading agents…", retry: reload) { bots in
             if bots.isEmpty {
                 EmptyStateView(
-                    symbol: "person.2", title: "No bots yet",
-                    message: "Bots you set up in Hermes on your Mac show up here, with the channels they answer on.",
+                    symbol: "cpu", title: "No agents yet",
+                    message: "Agents you set up in Hermes on your machine show up here, with the channels they answer on.",
                     actionTitle: "Check again"
                 ) { Task { await reload() } }
             } else {
@@ -48,7 +48,7 @@ struct BotsRootView: View {
             }
         }
         .hermesScreenBackground()
-        .navigationTitle("Bots")
+        .navigationTitle("Agents")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -56,7 +56,7 @@ struct BotsRootView: View {
                     createsAtOnce = false
                     isCreating = true
                 } label: {
-                    Label("New bot", systemImage: "plus")
+                    Label("New agent", systemImage: "plus")
                 }
                 .disabled(store.backend == nil)
             }

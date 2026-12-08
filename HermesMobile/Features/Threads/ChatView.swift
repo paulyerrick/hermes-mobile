@@ -51,7 +51,10 @@ struct ChatView: View {
     }
 
     var body: some View {
-        ChatTranscriptArea(chat: chat, scroll: scroll, expanded: $expanded, agentName: agentName, isForeverChat: options.isForeverChat) { text in
+        ChatTranscriptArea(
+            chat: chat, scroll: scroll, expanded: $expanded, agentName: resolvedAgentTitle,
+            machineAgentTag: machineAgentSubtitle, orbProfile: agentProfile, isForeverChat: options.isForeverChat
+        ) { text in
             sheet = .selectText(text)
         }
         .safeAreaInset(edge: .top, spacing: 0) { bannerView }
@@ -89,8 +92,11 @@ struct ChatView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) { principalHeader }
             ToolbarItem(placement: .primaryAction) { actionsMenu }
         }
+        .toolbarBackground(.hermesBackground.opacity(0.95), for: .navigationBar)
+        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .toolbarVisibility(hidesTabBar ? .hidden : .automatic, for: .tabBar)
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
@@ -136,12 +142,51 @@ struct ChatView: View {
     // MARK: Title and state
 
     private var title: String {
-        options.title ?? renamedTitle ?? chat.title.threadsTrimmed ?? summary?.displayTitle ?? "New thread"
+        options.title ?? renamedTitle ?? chat.title.threadsTrimmed ?? summary?.displayTitle ?? "New chat"
     }
 
     /// Who answers: the bot's own name on a Bot Chat, else the agent's.
     private var agentName: String {
         options.agentName ?? app.threadsAgentName
+    }
+
+    private var agentProfile: BotProfile? {
+        app.threadsAgentProfile(for: chat, summary: summary)
+    }
+
+    private var resolvedAgentTitle: String {
+        if let optionName = options.agentName { return optionName }
+        if let profile = agentProfile { return profile.title }
+        return agentName
+    }
+
+    private var machineAgentSubtitle: String {
+        let machine = app.threadsMachineName(for: chat)
+        return "\(machine) // \(resolvedAgentTitle)".uppercased()
+    }
+
+    private var principalHeader: some View {
+        HStack(spacing: Spacing.sm) {
+            PortalAgentOrbAvatar(
+                profileName: agentProfile?.name ?? chat.profile ?? summary?.profile ?? "default",
+                uiMeta: agentProfile?.uiMeta,
+                size: 24,
+                isWorking: chat.isStreaming
+            )
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.hermesHeadline)
+                    .foregroundStyle(.hermesInk)
+                    .lineLimit(1)
+                Text(machineAgentSubtitle)
+                    .font(.hermesMonoMicro)
+                    .tracking(0.6)
+                    .foregroundStyle(.hermesInkTertiary)
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), \(resolvedAgentTitle)")
     }
 
     /// Rename, pin and archive: not for a conversation that must keep its title
@@ -205,20 +250,19 @@ struct ChatView: View {
         VStack(spacing: 0) {
             if let approval = chat.pendingApproval {
                 prompt(tint: .hermesWarn) {
-                    ChatApprovalPanel(approval: approval, agentName: agentName, availableHeight: screenHeight) { choice in
+                    ChatApprovalPanel(approval: approval, agentName: resolvedAgentTitle, availableHeight: screenHeight) { choice in
                         Task { await chat.answerApproval(choice) }
                     }
                 }
             } else if let clarify = chat.pendingClarify {
                 prompt(tint: .hermesAccent) {
-                    ChatClarifyPanel(request: clarify, agentName: agentName, availableHeight: screenHeight) { answers in
+                    ChatClarifyPanel(request: clarify, agentName: resolvedAgentTitle, availableHeight: screenHeight) { answers in
                         Task { await chat.answerClarify(answers) }
                     } skip: {
                         Task { await chat.cancelClarify() }
                     }
                 }
             } else {
-                Hairline()
                 composerArea
             }
         }
@@ -242,7 +286,6 @@ struct ChatView: View {
             }
     }
 
-
     private var composerArea: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let working = workingStatus {
@@ -257,7 +300,8 @@ struct ChatView: View {
                 text: $draft, attachments: attachments, preparing: preparing,
                 removeAttachment: { id in attachments.removeAll { $0.id == id } },
                 attach: attachActions,
-                isFocused: $composerFocused, placeholder: dynamicTypeSize.isAccessibilitySize ? "Message" : "Message \(agentName)",
+                contextLabel: resolvedAgentTitle,
+                isFocused: $composerFocused, placeholder: dynamicTypeSize.isAccessibilitySize ? "Message" : "Message \(resolvedAgentTitle)…",
                 isStreaming: chat.isStreaming,
                 canSend: !isOffline, send: send, stop: { Task { await chat.stop() } })
         }
@@ -569,6 +613,8 @@ private struct ChatTranscriptArea: View {
     let scroll: ChatScrollModel
     @Binding var expanded: Set<String>
     let agentName: String
+    let machineAgentTag: String
+    let orbProfile: BotProfile?
     var isForeverChat = false
     let selectText: (String) -> Void
 
@@ -577,22 +623,56 @@ private struct ChatTranscriptArea: View {
             ChatTranscriptView(chat: chat, scroll: scroll, expanded: $expanded, selectText: selectText)
         } else if !chat.hasLoaded {
             if case .failed(let error) = chat.phase {
-                ErrorStateView(error: error, title: "Couldn’t load this thread") { Task { await chat.load() } }
+                ErrorStateView(error: error, title: "Couldn’t load this chat") { Task { await chat.load() } }
             } else {
-                LoadingView("Loading thread…")
+                LoadingView("Loading chat…")
             }
         } else if chat.storedSessionID == nil {
-            EmptyStateView(
-                symbol: "bubble.left.and.text.bubble.right", title: "Talk to \(agentName)",
-                message: "Ask a question or hand over a task. It answers from your Mac, with all of its tools and memories, and the reply shows up here as it is written.")
+            portalEmptyStage(
+                title: "Talk to \(agentName)",
+                message: "Ask a question or hand over a task. It runs on your machine with all of its tools and memories, streaming back here live."
+            )
         } else if isForeverChat {
-            EmptyStateView(
-                symbol: "bubble.left.and.text.bubble.right", title: "Say hello to \(agentName)",
-                message: "This is your one ongoing conversation with \(agentName). It never starts over: everything said here stays part of it.")
+            portalEmptyStage(
+                title: "Say hello to \(agentName)",
+                message: "Your ongoing conversation with \(agentName). Everything said here stays part of its continuous memory."
+            )
         } else {
-            EmptyStateView(
-                symbol: "bubble.left", title: "Nothing here yet", message: "This thread has no messages. Send one to get it going.")
+            portalEmptyStage(
+                title: "Nothing here yet",
+                message: "This chat has no messages. Send one to get it going."
+            )
         }
+    }
+
+    private func portalEmptyStage(title: String, message: String) -> some View {
+        ZStack {
+            PortalBackdropView()
+            VStack(spacing: Spacing.md) {
+                PortalAgentOrbAvatar(
+                    profileName: orbProfile?.name ?? chat.profile ?? "default",
+                    uiMeta: orbProfile?.uiMeta,
+                    size: 56
+                )
+                VStack(spacing: Spacing.xs) {
+                    Text(title)
+                        .font(.hermesTitle)
+                        .foregroundStyle(.hermesInk)
+                        .multilineTextAlignment(.center)
+                    Text(machineAgentTag)
+                        .font(.hermesMonoMicro)
+                        .tracking(1.0)
+                        .foregroundStyle(.hermesInkTertiary)
+                }
+                Text(message)
+                    .font(.hermesCallout)
+                    .foregroundStyle(.hermesInkSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 340)
+            }
+            .padding(Spacing.xl)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

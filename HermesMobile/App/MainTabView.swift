@@ -22,13 +22,13 @@ struct MainTabView: View {
     var body: some View {
         @Bindable var app = app
         TabView(selection: $app.selectedTab) {
-            Tab("Threads", systemImage: "bubble.left.and.bubble.right", value: AppTab.threads) {
+            Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppTab.threads) {
                 TabColumns { ThreadsRootView() } placeholder: { ThreadsDetailPlaceholder() }
             }
-            Tab("Bots", systemImage: "person.2", value: AppTab.bots) {
+            Tab("Agents", systemImage: "cpu", value: AppTab.bots) {
                 TabColumns { BotsRootView() } placeholder: { BotsDetailPlaceholder() }
             }
-            Tab("Automations", systemImage: "calendar.badge.clock", value: AppTab.automations) {
+            Tab("Routines", systemImage: "clock", value: AppTab.automations) {
                 TabColumns { AutomationsRootView() } placeholder: { AutomationsDetailPlaceholder() }
             }
             Tab("Brain", systemImage: "brain", value: AppTab.brain) {

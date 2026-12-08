@@ -48,7 +48,7 @@ extension AppModel {
             return [
                 ThreadsMac(
                     id: nil, name: "Studio", client: ThreadsShowcase.client, status: .connected, needsRepairing: false,
-                    isActive: true, profiles: [])
+                    isActive: true, profiles: ThreadsShowcase.profiles)
             ]
         }
         #endif
@@ -71,7 +71,7 @@ extension AppModel {
     /// True when a new thread has to say which bot it is with (on the active Mac).
     var threadsHasSeveralBots: Bool {
         #if DEBUG
-        if ThreadsShowcase.isActive { return false }
+        if ThreadsShowcase.isActive { return ThreadsShowcase.profiles.count > 1 }
         #endif
         return hasMultipleProfiles
     }
@@ -120,10 +120,36 @@ extension AppModel {
     /// The bot's name for a row, when its Mac has more than one bot to tell apart.
     func threadsBotName(for thread: SessionSummary) -> String? {
         #if DEBUG
-        if ThreadsShowcase.isActive { return nil }
+        if ThreadsShowcase.isActive {
+            guard let profile = thread.profile else { return nil }
+            return ThreadsShowcase.profiles.first { $0.name == profile }?.title ?? profile.capitalized
+        }
         #endif
         guard let profile = thread.profile, let profiles = instance(thread.instanceID)?.profiles, profiles.count > 1 else { return nil }
         return profiles.first { $0.name == profile }?.title ?? profile
+    }
+
+    /// Machine display name for an open chat (used in Canary's `machine // agent` subtitle).
+    func threadsMachineName(for chat: ChatSession) -> String {
+        #if DEBUG
+        if ThreadsShowcase.isActive { return "Studio" }
+        #endif
+        if let id = instanceID(of: chat) {
+            return displayName(of: id)
+        }
+        return threadsMacs.first?.name ?? "Hermes"
+    }
+
+    /// Agent profile metadata for an open chat (used for orb avatar and `machine // agent` header).
+    func threadsAgentProfile(for chat: ChatSession, summary: SessionSummary?) -> BotProfile? {
+        let profileName = chat.profile ?? summary?.profile ?? "default"
+        #if DEBUG
+        if ThreadsShowcase.isActive {
+            return ThreadsShowcase.profiles.first { $0.name == profileName } ?? ThreadsShowcase.profiles.first
+        }
+        #endif
+        let profiles = instance(instanceID(of: chat))?.profiles ?? self.profiles
+        return profiles.first { $0.name == profileName } ?? profiles.first(where: \.isDefault)
     }
 
     /// A thread ready to put on screen, or nil when there is no Mac to load it from.
@@ -138,7 +164,7 @@ extension AppModel {
     /// A new thread on the Mac `instanceID` names (the active one by default).
     func threadsNewChat(profile: String?, instanceID: UUID? = nil) -> ThreadsOpenedChat? {
         #if DEBUG
-        if ThreadsShowcase.isActive { return ThreadsOpenedChat(chat: ThreadsShowcase.newChat(), summary: nil) }
+        if ThreadsShowcase.isActive { return ThreadsOpenedChat(chat: ThreadsShowcase.newChat(profile: profile), summary: nil) }
         #endif
         let instanceID = instanceID ?? activeInstance?.id
         return newChat(profile: profile, instanceID: instanceID).map { ThreadsOpenedChat(chat: $0, summary: nil, instanceID: instanceID) }

@@ -69,7 +69,7 @@ struct ChatUserBubble: View {
         message.text.count > 600 || message.text.count(where: \.isNewline) >= Self.foldedLines
     }
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.lg, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.sm, style: .continuous) }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Spacing.xs) {
@@ -94,11 +94,12 @@ struct ChatUserBubble: View {
     private var textBubble: some View {
         Text(message.text)
             .font(.hermesBody)
-            .foregroundStyle(.hermesOnAccent)
+            .foregroundStyle(.hermesInk)
             .lineLimit(isLong && !isExpanded ? Self.foldedLines : nil)
             .padding(.horizontal, Spacing.md)
-            .padding(.vertical, Spacing.sm)
-            .background(.hermesAccentFill, in: shape)
+            .padding(.vertical, Spacing.sm + 2)
+            .background(.portalUserBubble, in: shape)
+            .overlay(shape.strokeBorder(.hermesHairline, lineWidth: 1))
             .opacity(message.delivery == .sent ? 1 : 0.6)
             .contentShape(.contextMenuPreview, shape)
             .contextMenu {

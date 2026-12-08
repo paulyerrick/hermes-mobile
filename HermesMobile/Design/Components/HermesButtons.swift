@@ -53,14 +53,21 @@ private struct HermesButtonBody: View {
     private var foreground: Color {
         switch prominence {
         case .primary: .hermesOnAccent
-        case .secondary: isDestructive ? .hermesError : .hermesAccentStrong
+        case .secondary: isDestructive ? .hermesError : .hermesInk
         }
     }
 
     private var background: Color {
         switch prominence {
-        case .primary: isDestructive ? .hermesError : .hermesAccentFill
-        case .secondary: isDestructive ? .hermesErrorSoft : .hermesAccentSoft
+        case .primary: isDestructive ? .hermesErrorFill : .hermesAccentFill
+        case .secondary: isDestructive ? .hermesErrorSoft : .portalActionSlab
+        }
+    }
+
+    private var border: Color {
+        switch prominence {
+        case .primary: .clear
+        case .secondary: isDestructive ? .hermesError.opacity(0.45) : .hermesHairline
         }
     }
 
@@ -71,12 +78,13 @@ private struct HermesButtonBody: View {
             .foregroundStyle(foreground)
             .padding(.horizontal, Spacing.xl)
             .padding(.vertical, Spacing.md)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: fullWidth ? 50 : Layout.minTapTarget)
-            .background(background, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1) : 0.4)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: fullWidth ? 46 : Layout.minTapTarget)
+            .background(background, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).strokeBorder(border, lineWidth: 1))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.78 : 1) : 0.4)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.99 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
     }
 }
 

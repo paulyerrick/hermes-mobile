@@ -55,6 +55,24 @@ nonisolated enum ThreadsShowcase {
         var seconds = 1.0
     }
 
+    static let profiles: [BotProfile] = [
+        BotProfile(
+            name: "default", isDefault: true, model: model, provider: "nous", skillCount: 14, gatewayRunning: true,
+            description: "Primary orchestrator", displayName: "Orchestrator",
+            uiMeta: ["hermes-bots": ["color": "blue", "shape": "orb:30"]]
+        ),
+        BotProfile(
+            name: "finance", isDefault: false, model: "claude-sonnet-4-5", provider: "anthropic", skillCount: 6, gatewayRunning: true,
+            description: "Invoices, ledger & spend", displayName: "Finance Agent",
+            uiMeta: ["hermes-bots": ["color": "green", "shape": "orb:114"]]
+        ),
+        BotProfile(
+            name: "research", isDefault: false, model: "hermes-4-405b", provider: "nous", skillCount: 9, gatewayRunning: true,
+            description: "Web & competitor briefs", displayName: "Research Agent",
+            uiMeta: ["hermes-bots": ["color": "violet", "shape": "orb:77"]]
+        ),
+    ]
+
     static let entries: [Entry] = makeEntries(now: Date())
 
     static var threads: [SessionSummary] { entries.map(\.summary) }
@@ -99,14 +117,14 @@ nonisolated enum ThreadsShowcase {
             }
         let chat = ChatSession(
             client: client, transport: ThreadsShowcaseTransport(script: script), storedSessionID: summary.id,
-            title: summary.displayTitle, followLive: script != .quiet)
+            profile: summary.profile, title: summary.displayTitle, followLive: script != .quiet)
         chats[summary.id] = chat
         return ThreadsOpenedChat(chat: chat, summary: summary)
     }
 
     /// A new, empty thread. Whatever is sent to it gets a short scripted answer.
-    @MainActor static func newChat() -> ChatSession {
-        ChatSession(client: client, transport: ThreadsShowcaseTransport(script: .quiet), storedSessionID: nil)
+    @MainActor static func newChat(profile: String? = nil) -> ChatSession {
+        ChatSession(client: client, transport: ThreadsShowcaseTransport(script: .quiet), storedSessionID: nil, profile: profile)
     }
 
     /// True while a row's thread is being worked on: as the list says until the
@@ -141,23 +159,23 @@ nonisolated enum ThreadsShowcase {
         }
 
         return [
-            entry(.weekly, "gui", "Weekly review", "5c81e0", lastActive: daysAgo(2, hour: 17, minute: 10), tokens: (18_420, 612), pinned: true, lines: weekly),
+            entry(.weekly, "gui", "Weekly review", "5c81e0", profile: "default", lastActive: daysAgo(2, hour: 17, minute: 10), tokens: (18_420, 612), pinned: true, lines: weekly),
             entry(
-                .dinner, "telegram", "Dinner for six on Friday", "a41f7c", lastActive: today(minutesAgo: 2, share: 0.05),
+                .dinner, "telegram", "Dinner for six on Friday", "a41f7c", profile: "default", lastActive: today(minutesAgo: 2, share: 0.05),
                 tokens: (0, 0), isWorking: !isSettled, turnTakes: 0, stillToCome: (1, dinnerSteps.count), lines: dinner),
             entry(
-                .invoices, "gui", "Invoice follow-ups", "09d3b6", lastActive: today(minutesAgo: 24, share: 0.2),
+                .invoices, "gui", "Invoice follow-ups", "09d3b6", profile: "finance", lastActive: today(minutesAgo: 24, share: 0.2),
                 tokens: (9_870, 344), isWorking: true, stillToCome: (1, 0), lines: invoices),
-            entry(.update, "gui", "Draft the Q4 client update", "e7702a", lastActive: today(minutesAgo: 95, share: 0.4), tokens: (12_660, 705), lines: update),
-            entry(.briefing, "cron", "Morning briefing", "3fb2c8", lastActive: latest(hour: 7).addingTimeInterval(70), tokens: (7_215, 388), unread: true, lines: briefing),
-            entry(.deploy, "tui", "Why did the site deploy fail?", "b60e94", lastActive: today(minutesAgo: 265, share: 0.8), tokens: (15_930, 421), lines: deploy),
-            entry(.passport, "telegram", "Passport renewal: what do I need?", "71ac05", lastActive: daysAgo(1, hour: 18, minute: 20), tokens: (5_480, 296), lines: passport),
-            entry(.triage, "cron", "Inbox triage", "c2d87e", lastActive: daysAgo(1, hour: 16, minute: 2), tokens: (11_340, 187), lines: triage),
-            entry(.inquiry, "webhook", "New website inquiry", "8e15f3", lastActive: daysAgo(1, hour: 11, minute: 6), tokens: (3_910, 233), lines: inquiry),
-            entry(.desks, "gui", "Compare three standing desks", "d94a61", lastActive: daysAgo(3, hour: 14, minute: 15), tokens: (21_050, 498), lines: desks),
-            entry(.flights, "telegram", "Flights for the conference", "4b7e29", lastActive: daysAgo(5, hour: 9, minute: 40), tokens: (16_775, 352), lines: flights),
-            entry(.competitors, "cron", "Competitor watch", "f03c5d", lastActive: latest(hour: 15, weekday: 6).addingTimeInterval(140), tokens: (24_310, 367), lines: competitors),
-            entry(.offsite, "gui", "Plan the studio offsite", "26b9ae", lastActive: daysAgo(12, hour: 10, minute: 30), tokens: (8_640, 540), lines: offsite),
+            entry(.update, "gui", "Draft the Q4 client update", "e7702a", profile: "default", lastActive: today(minutesAgo: 95, share: 0.4), tokens: (12_660, 705), lines: update),
+            entry(.briefing, "cron", "Morning briefing", "3fb2c8", profile: "default", lastActive: latest(hour: 7).addingTimeInterval(70), tokens: (7_215, 388), unread: true, lines: briefing),
+            entry(.deploy, "tui", "Why did the site deploy fail?", "b60e94", profile: "default", lastActive: today(minutesAgo: 265, share: 0.8), tokens: (15_930, 421), lines: deploy),
+            entry(.passport, "telegram", "Passport renewal: what do I need?", "71ac05", profile: "research", lastActive: daysAgo(1, hour: 18, minute: 20), tokens: (5_480, 296), lines: passport),
+            entry(.triage, "cron", "Inbox triage", "c2d87e", profile: "default", lastActive: daysAgo(1, hour: 16, minute: 2), tokens: (11_340, 187), lines: triage),
+            entry(.inquiry, "webhook", "New website inquiry", "8e15f3", profile: "finance", lastActive: daysAgo(1, hour: 11, minute: 6), tokens: (3_910, 233), lines: inquiry),
+            entry(.desks, "gui", "Compare three standing desks", "d94a61", profile: "finance", lastActive: daysAgo(3, hour: 14, minute: 15), tokens: (21_050, 498), lines: desks),
+            entry(.flights, "telegram", "Flights for the conference", "4b7e29", profile: "research", lastActive: daysAgo(5, hour: 9, minute: 40), tokens: (16_775, 352), lines: flights),
+            entry(.competitors, "cron", "Competitor watch", "f03c5d", profile: "research", lastActive: latest(hour: 15, weekday: 6).addingTimeInterval(140), tokens: (24_310, 367), lines: competitors),
+            entry(.offsite, "gui", "Plan the studio offsite", "26b9ae", profile: "default", lastActive: daysAgo(12, hour: 10, minute: 30), tokens: (8_640, 540), lines: offsite),
         ]
     }
 
@@ -166,7 +184,7 @@ nonisolated enum ThreadsShowcase {
     ///   - turnTakes: seconds between the owner's message and the end of the reply.
     ///   - stillToCome: what the thread's script adds to `lines` when it plays, so the counts are the finished thread's.
     private static func entry(
-        _ key: Key, _ source: String, _ title: String, _ mark: String, lastActive: Date, tokens: (input: Int, output: Int),
+        _ key: Key, _ source: String, _ title: String, _ mark: String, profile: String = "default", lastActive: Date, tokens: (input: Int, output: Int),
         pinned: Bool = false, unread: Bool = false, isWorking: Bool = false, turnTakes: Double = 75,
         stillToCome: (messages: Int, toolCalls: Int) = (0, 0), lines: [Line]
     ) -> Entry {
@@ -191,7 +209,7 @@ nonisolated enum ThreadsShowcase {
         }
         let summary = SessionSummary(
             id: "\(stamp.string(from: started))_\(mark)", source: source, title: title, preview: preview, model: model,
-            startedAt: started, lastActive: lastActive, messageCount: messages, toolCallCount: toolCalls,
+            profile: profile, startedAt: started, lastActive: lastActive, messageCount: messages, toolCallCount: toolCalls,
             inputTokens: tokens.input, outputTokens: tokens.output, pinned: pinned, unread: unread, isActive: isWorking)
         return Entry(key: key, summary: summary, lines: lines)
     }

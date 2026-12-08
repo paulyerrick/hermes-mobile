@@ -12,11 +12,13 @@ nonisolated enum Spacing {
     static let xxxl: CGFloat = 48
 }
 
-/// Corner radii. Screens are flat, so these are for controls, chips and sunken blocks.
+/// Corner radii — Hermes Portal squarer scale (chip 3, control 4, surface 6, agent/composer 9, machine 12).
 nonisolated enum Radius {
+    static let xs: CGFloat = 3
     static let sm: CGFloat = 6
-    static let md: CGFloat = 10
-    static let lg: CGFloat = 14
+    static let md: CGFloat = 9
+    static let lg: CGFloat = 12
+    static let xl: CGFloat = 15
 }
 
 nonisolated enum Layout {

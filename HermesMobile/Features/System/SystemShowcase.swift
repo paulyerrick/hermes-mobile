@@ -217,16 +217,16 @@ struct SystemShowcaseConnection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             SectionHeader("This connection")
-            KeyValueRow("Mac", value: SystemShowcase.macName)
+            KeyValueRow("Machine", value: SystemShowcase.macName)
             Hairline()
             KeyValueRow("Status") {
-                StatusDot(.ok, label: "Connected")
+                PortalStatusChip(text: "ONLINE", tone: .online, showsDot: true)
             }
             Hairline()
             KeyValueRow("Address", value: SystemShowcase.address, monospaced: true)
             Hairline()
             KeyValueRow("Hermes", value: "Version \(SystemShowcase.version)")
-            Button("Disconnect this Mac", role: .destructive) {
+            Button("Disconnect this machine", role: .destructive) {
                 confirmsUnpair = true
             }
             .buttonStyle(.hermesSecondary)
@@ -235,7 +235,7 @@ struct SystemShowcaseConnection: View {
                 Button("Disconnect", role: .destructive) {}
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Hermes keeps running on the Mac. To use it from this iPhone again, scan a new pairing code.")
+                Text("Hermes keeps running on that machine. To use it from this iPhone again, scan a new pairing code.")
             }
         }
     }

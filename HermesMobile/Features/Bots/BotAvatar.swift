@@ -16,42 +16,21 @@ struct BotAvatar: View {
     @Environment(BotsStore.self) private var store
 
     var body: some View {
-        face
-            .frame(width: size, height: size)
-            .clipShape(Circle())
-            .overlay(Circle().strokeBorder(.hermesHairline))
-            .overlay(alignment: .bottomTrailing) {
-                if isWorking {
-                    Circle()
-                        .fill(.hermesAccentFill)
-                        .frame(width: size * 0.3, height: size * 0.3)
-                        .overlay(Circle().strokeBorder(.hermesBackground, lineWidth: 2))
-                        .offset(x: 2, y: 2)
-                }
-            }
-            .task(id: store.rosterEntry(for: bot.name)?.hasAvatar) { await store.loadAvatarIfNeeded(of: bot.name) }
-            .accessibilityHidden(true)
-    }
+        let uploaded: UIImage? = {
+            guard let data = store.avatar(for: bot.name).value, !data.isEmpty else { return nil }
+            return UIImage(data: data)
+        }()
+        let rosterColor = store.rosterEntry(for: bot.name)?.botColor
 
-    @ViewBuilder private var face: some View {
-        if let data = store.avatar(for: bot.name).value, !data.isEmpty, let image = UIImage(data: data) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-        } else if let hex = store.rosterEntry(for: bot.name)?.botColor, let color = BotAvatarPalette.color(hex: hex) {
-            initials.foregroundStyle(.white).background(color)
-        } else {
-            let color = BotAvatarPalette.color(for: bot.name)
-            initials.foregroundStyle(color).background(color.opacity(0.16)).background(.hermesSurface)
-        }
-    }
-
-    private var initials: some View {
-        Text(BotAvatarPalette.initials(of: BotWording.name(bot, agentName: app.agentName)))
-            .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
-            .minimumScaleFactor(0.5)
-            .lineLimit(1)
-            .frame(width: size, height: size)
+        PortalAgentOrbAvatar(
+            profileName: bot.name,
+            uiMeta: bot.uiMeta,
+            rosterColor: rosterColor,
+            uploadedImage: uploaded,
+            size: size,
+            isWorking: isWorking
+        )
+        .task(id: store.rosterEntry(for: bot.name)?.hasAvatar) { await store.loadAvatarIfNeeded(of: bot.name) }
     }
 }
 

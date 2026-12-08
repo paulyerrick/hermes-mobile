@@ -12,6 +12,8 @@ struct ChatComposer: View {
     var removeAttachment: (OutgoingAttachment.ID) -> Void = { _ in }
     /// Nil hides the plus button.
     var attach: ChatAttachActions?
+    /// Quiet mono readout inside the composer footer (e.g. agent or model name).
+    var contextLabel: String? = nil
     var isFocused: FocusState<Bool>.Binding
     let placeholder: String
     /// A reply is being written; the button stops it instead of sending.
@@ -21,14 +23,13 @@ struct ChatComposer: View {
     let send: () -> Void
     let stop: () -> Void
 
-    @ScaledMetric(relativeTo: .body) private var scaledButtonDiameter: CGFloat = 34
+    @ScaledMetric(relativeTo: .body) private var scaledButtonDiameter: CGFloat = 32
 
     /// Grows with the text, but not so far that it crowds the field at the largest sizes.
-    private var buttonDiameter: CGFloat { min(scaledButtonDiameter, Layout.minTapTarget + Spacing.md) }
+    private var buttonDiameter: CGFloat { min(scaledButtonDiameter, Layout.minTapTarget) }
 
-    private var fieldShape: RoundedRectangle {
-        // A capsule at one line that keeps its corners as the field grows.
-        RoundedRectangle(cornerRadius: Layout.minTapTarget / 2, style: .continuous)
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
     }
 
     private var hasText: Bool { text.threadsTrimmed != nil }
@@ -39,46 +40,64 @@ struct ChatComposer: View {
             if !attachments.isEmpty || preparing > 0 {
                 ChatAttachmentTray(attachments: attachments, preparing: preparing, remove: removeAttachment)
             }
-            row
+            card
         }
     }
 
-    private var row: some View {
-        HStack(alignment: .bottom, spacing: Spacing.sm) {
-            if let attach {
-                ChatAttachButton(actions: attach, diameter: buttonDiameter)
-            }
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
             TextField(placeholder, text: $text, axis: .vertical)
                 .lineLimit(1...6)
                 .font(.hermesBody)
                 .foregroundStyle(.hermesInk)
                 .focused(isFocused)
-                .padding(.horizontal, Spacing.lg)
-                .padding(.vertical, Spacing.sm + Spacing.xxs)
-                .frame(minHeight: Layout.minTapTarget)
-                .background(.hermesSurface, in: fieldShape)
-                .overlay(fieldShape.strokeBorder(.hermesHairline))
-                .contentShape(fieldShape)
+                .padding(.horizontal, Spacing.md)
+                .padding(.top, Spacing.sm + 3)
+                .padding(.bottom, Spacing.xs + 2)
+                .frame(minHeight: 40, alignment: .topLeading)
+                .contentShape(Rectangle())
                 .onTapGesture { isFocused.wrappedValue = true }
 
-            if isStreaming {
-                button(symbol: "stop.fill", label: "Stop", fill: .hermesInk, ink: .hermesBackground, action: stop)
-            } else {
-                button(symbol: "arrow.up", label: "Send", fill: .hermesAccentFill, ink: .hermesOnAccent, action: send)
-                    .disabled(!canSend || !hasSomethingToSend)
-                    .opacity(canSend && hasSomethingToSend ? 1 : 0.4)
+            HStack(spacing: Spacing.sm) {
+                if let attach {
+                    ChatAttachButton(actions: attach, diameter: buttonDiameter)
+                }
+                if let contextLabel, !contextLabel.isEmpty {
+                    Text(contextLabel)
+                        .font(.hermesMonoMicro)
+                        .textCase(.uppercase)
+                        .tracking(0.6)
+                        .foregroundStyle(.hermesInkTertiary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+
+                if isStreaming {
+                    actionButton(symbol: "stop.fill", label: "Stop", fill: .hermesErrorFill, ink: .hermesOnAccent, action: stop)
+                } else {
+                    actionButton(symbol: "arrow.up", label: "Send", fill: .hermesAccentFill, ink: .hermesOnAccent, action: send)
+                        .disabled(!canSend || !hasSomethingToSend)
+                        .opacity(canSend && hasSomethingToSend ? 1 : 0.35)
+                }
             }
+            .padding(.horizontal, Spacing.sm)
+            .padding(.bottom, Spacing.xs + 2)
+
+            PortalSpectrumEdge(isFocused: isFocused.wrappedValue)
         }
+        .background(.portalComposerFill, in: cardShape)
+        .clipShape(cardShape)
+        .overlay(cardShape.strokeBorder(.hermesHairline, lineWidth: 1))
     }
 
-    private func button(symbol: String, label: String, fill: Color, ink: Color, action: @escaping () -> Void) -> some View {
+    private func actionButton(symbol: String, label: String, fill: Color, ink: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.hermesSubheadline.weight(.bold))
                 .foregroundStyle(ink)
                 .frame(width: buttonDiameter, height: buttonDiameter)
-                .background(fill, in: Circle())
-                .frame(minWidth: Layout.minTapTarget, minHeight: Layout.minTapTarget)
+                .background(fill, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                .frame(minWidth: 40, minHeight: 38)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

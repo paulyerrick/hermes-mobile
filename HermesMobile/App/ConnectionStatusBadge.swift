@@ -33,7 +33,7 @@ struct ConnectionStatusBadge: View {
     private var switcher: some View {
         let activeName = app.displayName(of: nil)
         return Menu {
-            Picker("Mac in use", selection: activeBinding) {
+            Picker("Machine in use", selection: activeBinding) {
                 ForEach(app.instances) { instance in
                     Label {
                         Text(app.displayName(of: instance.id))
@@ -49,7 +49,7 @@ struct ConnectionStatusBadge: View {
                 Button {
                     app.selectedTab = .system
                 } label: {
-                    Label("Manage Macs", systemImage: "server.rack")
+                    Label("Manage machines", systemImage: "server.rack")
                 }
             }
         } label: {
@@ -64,8 +64,8 @@ struct ConnectionStatusBadge: View {
             .frame(minWidth: 28, maxWidth: 96, minHeight: 28)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel("Mac in use: \(activeName), \(word)")
-        .accessibilityHint("Switches to another Mac")
+        .accessibilityLabel("Machine in use: \(activeName), \(word)")
+        .accessibilityHint("Switches to another machine")
     }
 
     private var activeBinding: Binding<UUID?> {
@@ -91,22 +91,22 @@ struct ConnectionStatusBadge: View {
 
     static func word(for status: AppModel.ConnectionStatus) -> String {
         switch status {
-        case .connected: "Connected"
+        case .connected: "Online"
         case .connecting: "Connecting"
         case .offline: "Offline"
         }
     }
 
-    /// The status a Mac is listed with.
+    /// The status a machine is listed with.
     static func statusLine(for instance: HermesInstance) -> String {
         instance.needsRepairing ? "Needs pairing again" : word(for: instance.connectionStatus)
     }
 }
 
-/// Every paired Mac, which one is in use, and the ways to add or remove one.
+/// Every paired machine, which one is in use, and the ways to add or remove one.
 /// Used by the System tab.
 ///
-/// Tapping a Mac makes it the one in use; its menu (the ellipsis, or a long
+/// Tapping a machine makes it the one in use; its menu (the ellipsis, or a long
 /// press) removes it from this iPhone after asking.
 struct ConnectionSummaryView: View {
     @Environment(AppModel.self) private var app
@@ -115,7 +115,7 @@ struct ConnectionSummaryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            SectionHeader("Macs", count: app.hasMultipleInstances ? app.instances.count : nil)
+            SectionHeader("Machines", count: app.instances.count)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(app.instances) { instance in
                     if instance.id != app.instances.first?.id { Hairline() }
@@ -129,12 +129,12 @@ struct ConnectionSummaryView: View {
             Button {
                 isAddingMac = true
             } label: {
-                Label("Add another Mac", systemImage: "plus")
+                Label("Add another machine", systemImage: "plus")
             }
             .buttonStyle(.hermesSecondary)
             .padding(.top, Spacing.sm)
             if !app.hasMultipleInstances {
-                Button("Disconnect this Mac", role: .destructive) {
+                Button("Disconnect this machine", role: .destructive) {
                     removing = app.activeInstance
                 }
                 .buttonStyle(.hermesSecondary)
@@ -158,9 +158,9 @@ struct ConnectionSummaryView: View {
     }
 
     private func removalMessage(_ instance: HermesInstance) -> String {
-        let base = "Hermes keeps running on the Mac. To use it from this iPhone again, scan a new pairing code."
+        let base = "Hermes keeps running on the machine. To use it from this iPhone again, scan a new pairing code."
         guard instance.id == app.activeInstance?.id, let next = app.instances.first(where: { $0.id != instance.id }) else { return base }
-        return base + " \(app.displayName(of: next.id)) becomes the Mac in use."
+        return base + " \(app.displayName(of: next.id)) becomes the machine in use."
     }
 
     private var isRemoving: Binding<Bool> {
@@ -168,7 +168,7 @@ struct ConnectionSummaryView: View {
     }
 }
 
-/// One paired Mac: its status, address and version, and whether it is in use.
+/// One paired machine: its status, address and version, and whether it is in use.
 private struct MacRow: View {
     let instance: HermesInstance
     let name: String
@@ -180,12 +180,13 @@ private struct MacRow: View {
         HStack(alignment: .center, spacing: Spacing.md) {
             Button(action: onActivate) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         HStack(spacing: Spacing.sm) {
                             Text(name)
-                                .font(.hermesBody.weight(.semibold))
+                                .font(.hermesHeadline)
                                 .foregroundStyle(.hermesInk)
                                 .lineLimit(2)
+                            PortalStatusChip(text: chip.text, tone: chip.tone, showsDot: true)
                             if isActive {
                                 Image(systemName: "checkmark")
                                     .font(.hermesFootnote.weight(.bold))
@@ -193,10 +194,15 @@ private struct MacRow: View {
                                     .accessibilityHidden(true)
                             }
                         }
-                        StatusDot(dot, label: statusText)
+                        if let offlineReason {
+                            Text(offlineReason)
+                                .font(.hermesFootnote)
+                                .foregroundStyle(.hermesInkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if let details {
                             Text(details)
-                                .font(.hermesFootnote)
+                                .font(.hermesMonoMicro)
                                 .foregroundStyle(.hermesInkTertiary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -210,11 +216,11 @@ private struct MacRow: View {
             .disabled(isActive)
             .accessibilityElement(children: .combine)
             .accessibilityLabel([name, isActive ? "In use" : nil, statusText, details].compactMap(\.self).joined(separator: ", "))
-            .accessibilityHint(isActive ? "" : "Makes this the Mac in use")
+            .accessibilityHint(isActive ? "" : "Makes this the machine in use")
 
             Menu {
                 if !isActive {
-                    Button(action: onActivate) { Label("Use this Mac", systemImage: "checkmark.circle") }
+                    Button(action: onActivate) { Label("Use this machine", systemImage: "checkmark.circle") }
                 }
                 Button(role: .destructive, action: onRemove) { Label("Remove from this iPhone…", systemImage: "trash") }
             } label: {
@@ -229,20 +235,30 @@ private struct MacRow: View {
         .padding(.vertical, Spacing.sm)
         .contextMenu {
             if !isActive {
-                Button(action: onActivate) { Label("Use this Mac", systemImage: "checkmark.circle") }
+                Button(action: onActivate) { Label("Use this machine", systemImage: "checkmark.circle") }
             }
             Button(role: .destructive, action: onRemove) { Label("Remove from this iPhone…", systemImage: "trash") }
         }
     }
 
-    private var dot: StatusDot.Status {
-        instance.needsRepairing ? .warn : ConnectionStatusBadge.dot(for: instance.connectionStatus)
+    private var chip: (text: String, tone: PortalStatusChip.Tone) {
+        if instance.needsRepairing { return ("Needs pairing", .warn) }
+        switch instance.connectionStatus {
+        case .connected: return ("Online", .online)
+        case .connecting: return ("Connecting", .busy)
+        case .offline: return ("Offline", .offline)
+        }
+    }
+
+    private var offlineReason: String? {
+        guard !instance.needsRepairing, case .offline(let reason) = instance.connectionStatus else { return nil }
+        return reason
     }
 
     private var statusText: String {
         if instance.needsRepairing { return "Needs pairing again" }
         switch instance.connectionStatus {
-        case .connected: return isActive ? "Connected, in use" : "Connected"
+        case .connected: return isActive ? "Online, in use" : "Online"
         case .connecting: return "Connecting"
         case .offline(let reason): return reason ?? "Offline"
         }

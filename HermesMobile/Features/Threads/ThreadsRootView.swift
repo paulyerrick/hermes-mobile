@@ -25,6 +25,11 @@ struct ThreadsRootView: View {
     @State private var renaming: SessionSummary?
     @State private var renameText = ""
     @State private var deleting: SessionSummary?
+    @State private var isPinnedCollapsed = false
+    @State private var collapsedMacKeys: Set<String> = []
+    @State private var collapsedAgentKeys: Set<String> = []
+    @State private var expandedAllAgentKeys: Set<String> = []
+    @State private var isAddingMachine = false
     #if DEBUG
     @State private var debugShowsMarkdown = false
     #endif
@@ -34,10 +39,11 @@ struct ThreadsRootView: View {
     var body: some View {
         content
             .hermesScreenBackground()
-            .navigationTitle("Threads")
+            .navigationTitle("Chats")
+            .navigationBarTitleDisplayMode(.inline)
             .searchable(
                 text: $query, isPresented: $isSearchPresented, placement: .navigationBarDrawer(displayMode: .automatic),
-                prompt: "Search titles and messages")
+                prompt: "Search chats and messages")
             .toolbar { toolbarContent }
             .navigationDestination(item: $opened) { opened in
                 ChatView(chat: opened.chat, summary: opened.summary)
@@ -59,13 +65,16 @@ struct ThreadsRootView: View {
                 // Coming back from a thread: it may have a new title, a new reply, a pin.
                 Task { await reload() }
             }
-            .alert("Rename thread", isPresented: isRenaming) {
+            .sheet(isPresented: $isAddingMachine) {
+                AddMacSheet()
+            }
+            .alert("Rename chat", isPresented: isRenaming) {
                 TextField("Title", text: $renameText)
                 Button("Cancel", role: .cancel) {}
                 Button("Rename") { commitRename() }
                     .disabled(renameText.threadsTrimmed == nil)
             } message: {
-                Text("Each thread needs its own title.")
+                Text("Each chat needs its own title.")
             }
             #if DEBUG
             .navigationDestination(isPresented: $debugShowsMarkdown) { ThreadsMarkdownCheckView() }
@@ -80,63 +89,20 @@ struct ThreadsRootView: View {
         if isSearching {
             searchResults
         } else {
-            LoaderView(model.threads, loadingLabel: "Loading threads…", retry: { await reload() }) { _ in
+            LoaderView(model.threads, loadingLabel: "Loading chats…", retry: { await reload() }) { _ in
                 threadList
             }
         }
     }
 
+    /// Canary Variation 1 Portal Sidebar:
+    /// Wordmark + New Chat slab -> Collapsible Pinned -> Agents (Machine Cards -> Agent Cards -> 3 nested chats + Show all) -> Add Machine.
     @ViewBuilder private var threadList: some View {
-        if app.threadsHasSeveralMacs {
-            macsThreadList
-        } else {
-            oneMacThreadList
-        }
-    }
-
-    @ViewBuilder private var oneMacThreadList: some View {
-        let sections = ThreadListGrouping.sections(for: model.visibleThreads)
-        if sections.isEmpty {
-            if model.isSwitchingFilter {
-                LoadingView("Loading threads…")
-            } else {
-                ScrollView {
-                    emptyState
-                        .containerRelativeFrame(.vertical)
-                }
-                .refreshable { await reload(refreshingCounts: true) }
-            }
-        } else {
-            List {
-                if !model.filter.isDefault { filterSummary }
-                ForEach(sections) { section in
-                    Section {
-                        ForEach(section.threads) { thread in row(thread, showsPin: section.group != .pinned) }
-                    } header: {
-                        sectionHeader(SectionHeader(section.group.title))
-                    }
-                    .listSectionSeparator(.hidden)
-                }
-                pageFooter(for: app.threadsMacs.first)
-                listFooter
-            }
-            .hermesListStyle()
-            .threadsCompactSections()
-            .refreshable { await reload(refreshingCounts: true) }
-        }
-    }
-
-    /// Several Macs: a part per Mac, the active one first, each with its own
-    /// sections. A Mac that does not answer says so in one quiet line.
-    @ViewBuilder private var macsThreadList: some View {
         let macs = app.threadsMacs
-        let shown = Set(macs.filter(\.showsThreads).map(\.id))
-        let byMac = ThreadListGrouping.sectionsByMac(
-            for: model.visibleThreads.filter { shown.contains($0.instanceID ?? macs.first?.id) }, unmarked: macs.first?.id)
-        let everyMacAnswered = macs.allSatisfy { $0.showsThreads && model.failure(for: $0.id) == nil }
-        if byMac.isEmpty, everyMacAnswered {
+        let visible = model.visibleThreads
+        if visible.isEmpty, !model.filter.isDefault {
             if model.isSwitchingFilter {
-                LoadingView("Loading threads…")
+                LoadingView("Loading chats…")
             } else {
                 ScrollView {
                     emptyState
@@ -144,26 +110,91 @@ struct ThreadsRootView: View {
                 }
                 .refreshable { await reload(refreshingCounts: true) }
             }
+        } else if macs.isEmpty {
+            ScrollView {
+                emptyState
+                    .containerRelativeFrame(.vertical)
+            }
+            .refreshable { await reload(refreshingCounts: true) }
         } else {
+            let pinnedThreads = visible.filter(\.pinned).sorted { ($0.sortDate ?? .distantPast) > ($1.sortDate ?? .distantPast) }
+            let defaultMacID = macs.first?.id
+            let threadsByMac: [UUID?: [SessionSummary]] = Dictionary(grouping: visible) { thread in
+                thread.instanceID ?? defaultMacID
+            }
+            let machineEntries: [(mac: ThreadsMac, agents: [PortalSidebarAgent])] = macs.map { mac in
+                let macThreads = mac.showsThreads ? (threadsByMac[mac.id] ?? []) : []
+                let agents = mac.showsThreads
+                    ? PortalSidebarGrouping.agents(
+                        for: mac, threads: macThreads, defaultAgentName: app.threadsAgentName, isWorking: app.threadsIsWorking)
+                    : []
+                return (mac, agents)
+            }
+            let totalAgentCount = machineEntries.reduce(0) { $0 + $1.agents.count }
+            let highlightedAgentKey = activeAgentKey(in: machineEntries)
+
             List {
-                if !model.filter.isDefault { filterSummary }
-                ForEach(macs) { mac in
-                    let sections = byMac[mac.id] ?? []
+                // Header: "Hermes // NOUS RESEARCH" + New chat slab
+                PortalSidebarHeader(
+                    hasMultipleTargets: app.threadsHasSeveralMacs || app.threadsHasSeveralBots,
+                    startDefaultChat: { startNewThread(profile: nil) },
+                    targetsMenu: { newChatMenuItems }
+                )
+                .portalPlainRow(verticalPadding: Spacing.xs)
+
+                if !model.filter.isDefault {
+                    filterSummary
+                }
+
+                // Pinned section
+                if !pinnedThreads.isEmpty {
                     Section {
-                        macNote(mac, isEmpty: sections.isEmpty)
+                        if !isPinnedCollapsed {
+                            ForEach(pinnedThreads, id: \.threadKey) { thread in
+                                portalThreadRow(
+                                    thread,
+                                    isNested: false,
+                                    segment: nil,
+                                    subtitleTag: pinnedTag(for: thread)
+                                )
+                            }
+                        }
                     } header: {
-                        macHeader(mac)
+                        Button {
+                            withAnimation(.easeOut(duration: 0.18)) { isPinnedCollapsed.toggle() }
+                        } label: {
+                            SectionHeader("Pinned", count: pinnedThreads.count) {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.hermesInkTertiary)
+                                    .rotationEffect(.degrees(isPinnedCollapsed ? 0 : 90))
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, Spacing.sm)
+                        .padding(.bottom, Spacing.xs)
+                        .listRowInsets(EdgeInsets(top: 0, leading: Layout.screenMargin, bottom: 0, trailing: Layout.screenMargin))
                     }
                     .listSectionSeparator(.hidden)
-                    ForEach(sections) { section in
-                        Section {
-                            ForEach(section.threads) { thread in row(thread, showsPin: section.group != .pinned) }
-                        } header: {
-                            sectionHeader(SectionHeader(section.group.title))
-                        }
-                        .listSectionSeparator(.hidden)
+                }
+
+                // Agents section (Machines -> Agents -> Nested Chats)
+                Section {
+                    ForEach(machineEntries, id: \.mac.id) { entry in
+                        machineCardRows(mac: entry.mac, agents: entry.agents, highlightedAgentKey: highlightedAgentKey)
                     }
-                    if mac.showsThreads { pageFooter(for: mac) }
+
+                    PortalAddMachineButton {
+                        isAddingMachine = true
+                    }
+                    .portalPlainRow(verticalPadding: Spacing.xs)
+                } header: {
+                    sectionHeader(SectionHeader("Agents", count: totalAgentCount > 0 ? totalAgentCount : nil))
+                }
+                .listSectionSeparator(.hidden)
+
+                ForEach(macs.filter(\.showsThreads)) { mac in
+                    pageFooter(for: mac)
                 }
                 listFooter
             }
@@ -173,92 +204,168 @@ struct ThreadsRootView: View {
         }
     }
 
-    /// The heading of one Mac's part of the list.
-    private func macHeader(_ mac: ThreadsMac) -> some View {
-        HStack(spacing: Spacing.sm) {
-            StatusDot(Self.dot(for: mac))
-            Text(mac.name)
-                .font(.hermesHeadline)
-                .foregroundStyle(.hermesInk)
-                .lineLimit(1)
-            if mac.isActive {
-                Text("In use")
-                    .font(.hermesCaption)
-                    .foregroundStyle(.hermesInkTertiary)
-            }
-            Spacer(minLength: 0)
-        }
-        .textCase(nil)
-        .padding(.top, Spacing.lg)
-        .padding(.bottom, Spacing.xxs)
-        .listRowInsets(EdgeInsets(top: 0, leading: Layout.screenMargin, bottom: 0, trailing: Layout.screenMargin))
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityLabel(mac.isActive ? "\(mac.name), in use" : mac.name)
-    }
+    @ViewBuilder
+    private func machineCardRows(
+        mac: ThreadsMac,
+        agents: [PortalSidebarAgent],
+        highlightedAgentKey: String?
+    ) -> some View {
+        let macKey = mac.id?.uuidString ?? "local"
+        let isMacCollapsed = collapsedMacKeys.contains(macKey)
+        let note = macStatusNote(mac, isEmpty: agents.allSatisfy(\.threads.isEmpty))
+        let hasBody = !isMacCollapsed && (!agents.isEmpty || note != nil)
 
-    /// One quiet line under a Mac's heading when its threads are not listed.
-    @ViewBuilder private func macNote(_ mac: ThreadsMac, isEmpty: Bool) -> some View {
-        let failed = mac.showsThreads && model.failure(for: mac.id) != nil
-        let note: String? =
-            if mac.needsRepairing {
-                "Needs pairing again. Its threads show once it is paired."
-            } else if !mac.showsThreads {
-                mac.status == .connecting ? "Connecting…" : "Offline. Its threads show when it is back."
-            } else if failed {
-                switch (mac.status, isEmpty) {
-                case (.connected, true): "Couldn’t load its threads."
-                case (.connected, false): "Couldn’t refresh its threads. Showing what was loaded earlier."
-                case (_, true): "Offline. Its threads show when it is back."
-                case (_, false): "Offline. Showing what was loaded earlier."
+        // Machine card header
+        PortalMachineHeaderRow(
+            mac: mac,
+            isCollapsed: isMacCollapsed,
+            agentCount: agents.count,
+            toggleCollapse: {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    if isMacCollapsed { collapsedMacKeys.remove(macKey) } else { collapsedMacKeys.insert(macKey) }
                 }
-            } else if isEmpty, model.page(for: mac.id) != nil {
-                "No threads here."
-            } else {
-                nil
             }
-        if let note {
-            HStack(spacing: Spacing.sm) {
-                Text(note)
-                    .font(.hermesFootnote)
-                    .foregroundStyle(.hermesInkTertiary)
-                Spacer(minLength: Spacing.sm)
-                if failed {
-                    Button("Try again") {
-                        app.retryConnection()
-                        Task { await reload() }
+        )
+        .portalMachineCardRow(hasBody ? .top : .single, innerHorizontalPadding: 0)
+
+        if !isMacCollapsed {
+            if let note {
+                macStatusNoteRow(mac: mac, note: note, isBottom: agents.isEmpty)
+            }
+
+            ForEach(Array(agents.enumerated()), id: \.element.id) { agentIndex, agent in
+                let isLastAgent = agentIndex == agents.count - 1
+                let isAgentExpanded = !collapsedAgentKeys.contains(agent.key)
+                let showingAll = expandedAllAgentKeys.contains(agent.key)
+                let nested = isAgentExpanded
+                    ? PortalSidebarGrouping.visibleThreads(
+                        for: agent, showingAll: showingAll, isOpen: isOpen, isWorking: app.threadsIsWorking)
+                    : []
+                let hasMoreToggle = isAgentExpanded && agent.threads.count > PortalSidebarGrouping.previewCount
+                let hasRowsBelowCard = !nested.isEmpty || hasMoreToggle
+                let cardSegment: PortalCardSegment = (isLastAgent && !hasRowsBelowCard) ? .bottom : .middle
+
+                PortalAgentCardRow(
+                    agent: agent,
+                    isHighlighted: agent.key == highlightedAgentKey,
+                    isExpanded: isAgentExpanded,
+                    canStartChat: mac.canStartThreads,
+                    toggleExpand: {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            if isAgentExpanded { collapsedAgentKeys.insert(agent.key) } else { collapsedAgentKeys.remove(agent.key) }
+                        }
+                    },
+                    startNewChat: {
+                        startNewThread(profile: agent.profile.name, instanceID: mac.id)
                     }
-                    .buttonStyle(.borderless)
-                    .font(.hermesFootnote.weight(.semibold))
+                )
+                .portalMachineCardRow(
+                    cardSegment,
+                    innerHorizontalPadding: 6,
+                    innerVerticalPadding: 4
+                )
+                .padding(.bottom, cardSegment == .bottom ? 0 : 0)
+
+                ForEach(Array(nested.enumerated()), id: \.element.threadKey) { threadIndex, thread in
+                    let isLastInAgent = threadIndex == nested.count - 1 && !hasMoreToggle
+                    let rowSegment: PortalCardSegment = (isLastAgent && isLastInAgent) ? .bottom : .middle
+                    portalThreadRow(thread, isNested: true, segment: rowSegment, subtitleTag: nil)
+                }
+
+                if hasMoreToggle {
+                    let toggleSegment: PortalCardSegment = isLastAgent ? .bottom : .middle
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            if showingAll { expandedAllAgentKeys.remove(agent.key) } else { expandedAllAgentKeys.insert(agent.key) }
+                        }
+                    } label: {
+                        HStack(spacing: Spacing.xs) {
+                            Text(showingAll ? "Show less" : "Show all (\(agent.threads.count))")
+                                .font(.hermesMonoMicro)
+                                .textCase(.uppercase)
+                                .tracking(0.7)
+                                .foregroundStyle(.hermesAccent)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, Spacing.md)
+                        .padding(.vertical, Spacing.sm)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .portalMachineCardRow(toggleSegment, innerHorizontalPadding: 6, innerVerticalPadding: 2)
                 }
             }
-            .hermesListRow()
-            .listRowSeparator(.hidden)
         }
     }
 
-    private static func dot(for mac: ThreadsMac) -> StatusDot.Status {
-        if mac.needsRepairing { return .warn }
-        switch mac.status {
-        case .connected: return .ok
-        case .connecting: return .busy
-        case .offline: return .error
+    private func activeAgentKey(in entries: [(mac: ThreadsMac, agents: [PortalSidebarAgent])]) -> String? {
+        if let opened {
+            let macID = opened.instanceID ?? app.threadsMacs.first?.id
+            let profileName = opened.chat.profile ?? opened.summary?.profile ?? "default"
+            return PortalSidebarGrouping.agentKey(macID: macID, profileName: profileName)
         }
+        return entries.first?.agents.first?.key
+    }
+
+    private func pinnedTag(for thread: SessionSummary) -> String? {
+        var parts: [String] = []
+        if let mac = macName(for: thread) { parts.append(mac) }
+        if let bot = botName(for: thread) { parts.append(bot) }
+        return parts.isEmpty ? nil : parts.joined(separator: " // ").uppercased()
+    }
+
+    private func macStatusNote(_ mac: ThreadsMac, isEmpty: Bool) -> (text: String, canRetry: Bool)? {
+        let failed = mac.showsThreads && model.failure(for: mac.id) != nil
+        if mac.needsRepairing {
+            return ("Needs pairing again. Its chats appear once paired.", false)
+        } else if !mac.showsThreads {
+            return (mac.status == .connecting ? "Connecting…" : "Offline. Its chats appear when reachable.", false)
+        } else if failed {
+            let text =
+                switch (mac.status, isEmpty) {
+                case (.connected, true): "Couldn’t load chats."
+                case (.connected, false): "Couldn’t refresh. Showing cached chats."
+                case (_, true): "Offline. Its chats appear when reachable."
+                case (_, false): "Offline. Showing cached chats."
+                }
+            return (text, true)
+        }
+        return nil
+    }
+
+    private func macStatusNoteRow(mac: ThreadsMac, note: (text: String, canRetry: Bool), isBottom: Bool) -> some View {
+        HStack(spacing: Spacing.sm) {
+            Text(note.text)
+                .font(.hermesFootnote)
+                .foregroundStyle(.hermesInkTertiary)
+            Spacer(minLength: Spacing.sm)
+            if note.canRetry {
+                Button("Try again") {
+                    app.retryConnection()
+                    Task { await reload() }
+                }
+                .buttonStyle(.borderless)
+                .font(.hermesFootnote.weight(.semibold))
+            }
+        }
+        .padding(.horizontal, Spacing.md)
+        .padding(.vertical, Spacing.sm)
+        .portalMachineCardRow(isBottom ? .bottom : .middle, innerHorizontalPadding: 0, innerVerticalPadding: 2)
     }
 
     @ViewBuilder private var emptyState: some View {
         if let source = model.filter.source {
             EmptyStateView(
-                symbol: source.symbol, title: "No threads from \(source.title)",
+                symbol: source.symbol, title: "No chats from \(source.title)",
                 message: model.filter.includesArchived
-                    ? "Threads that start there will be listed here."
-                    : "Threads that start there will be listed here. Archived threads are hidden.",
-                actionTitle: "Show all threads") { model.filter = ThreadListFilter() }
+                    ? "Chats that start there will be listed here."
+                    : "Chats that start there will be listed here. Archived chats are hidden.",
+                actionTitle: "Show all chats") { model.filter = ThreadListFilter() }
         } else {
             EmptyStateView(
-                symbol: "bubble.left.and.bubble.right", title: "No threads yet",
-                message: "Every conversation with \(app.threadsAgentName) shows up here, wherever it started: Telegram, the desktop app, a schedule. You can start one from this phone.",
-                actionTitle: "New thread") { startNewThread(profile: nil) }
+                symbol: "bubble.left.and.bubble.right", title: "No chats yet",
+                message: "Every conversation with \(app.threadsAgentName) shows up here, wherever it started: Telegram, desktop, or a routine. You can start one from this phone.",
+                actionTitle: "New chat") { startNewThread(profile: nil) }
         }
     }
 
@@ -412,11 +519,40 @@ struct ThreadsRootView: View {
 
     // MARK: Rows
 
+    /// Portal compact row used in Pinned and nested under each Agent Card, with full swipe/context actions.
+    @ViewBuilder
+    private func portalThreadRow(
+        _ thread: SessionSummary,
+        isNested: Bool,
+        segment: PortalCardSegment?,
+        subtitleTag: String?
+    ) -> some View {
+        let base = Button {
+            open(thread)
+        } label: {
+            PortalCompactChatRow(
+                thread: thread,
+                isWorking: app.threadsIsWorking(thread),
+                isSelected: isOpen(thread),
+                subtitleTag: subtitleTag,
+                showsPin: false
+            )
+        }
+        .buttonStyle(.plain)
+
+        if isNested, let segment {
+            threadRowActions(for: thread, content: base)
+                .portalMachineCardRow(segment, innerHorizontalPadding: 6, innerVerticalPadding: 1)
+        } else {
+            threadRowActions(for: thread, content: base)
+                .portalPlainRow(verticalPadding: 1)
+        }
+    }
+
     /// - Parameter namingMac: names the row's Mac, where several are paired and the
     ///   row is not under its Mac's heading (search results).
     private func row(_ thread: SessionSummary, snippet: [ThreadSnippetPart]? = nil, showsPin: Bool = true, namingMac: Bool = false) -> some View {
-        let isBusy = model.isBusy(thread)
-        return Button {
+        let base = Button {
             open(thread)
         } label: {
             ThreadRow(
@@ -427,38 +563,45 @@ struct ThreadsRootView: View {
         // first message creates it on the Mac; from then on its row is marked too.
         .hermesSelectedRow(isOpen(thread))
         .hermesListRow()
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            pinButton(thread).tint(.hermesAccent)
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            // Not `role: .destructive`: the row must stay until the deletion is confirmed.
-            Button { deleting = thread } label: { Label("Delete", systemImage: "trash") }
-                .tint(.hermesError)
-            archiveButton(thread).tint(.hermesViolet)
-            renameButton(thread).tint(.hermesInkTertiary)
-        }
-        .contextMenu {
-            pinButton(thread)
-            renameButton(thread)
-            archiveButton(thread)
-            Button {
-                perform(on: thread) { client in await model.setUnread(thread, to: !thread.unread, using: client) }
-            } label: {
-                Label(thread.unread ? "Mark as read" : "Mark as unread", systemImage: thread.unread ? "envelope.open" : "envelope.badge")
+
+        return threadRowActions(for: thread, content: base)
+    }
+
+    private func threadRowActions<Content: View>(for thread: SessionSummary, content: Content) -> some View {
+        let isBusy = model.isBusy(thread)
+        return content
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                pinButton(thread).tint(.hermesAccent)
             }
-            Divider()
-            Button(role: .destructive) { deleting = thread } label: { Label("Delete…", systemImage: "trash") }
-        }
-        // On the row itself, so the question appears next to the thread it is about.
-        .confirmationDialog("Delete “\(thread.displayTitle)”?", isPresented: isDeleting(thread), titleVisibility: .visible) {
-            Button("Delete thread", role: .destructive) {
-                perform(on: thread) { client in await model.delete(thread, using: client) }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                // Not `role: .destructive`: the row must stay until the deletion is confirmed.
+                Button { deleting = thread } label: { Label("Delete", systemImage: "trash") }
+                    .tint(.hermesError)
+                archiveButton(thread).tint(.hermesViolet)
+                renameButton(thread).tint(.hermesInkTertiary)
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The thread and all of its messages are removed from Hermes on your Mac. This can’t be undone.")
-        }
-        .disabled(isBusy)
+            .contextMenu {
+                pinButton(thread)
+                renameButton(thread)
+                archiveButton(thread)
+                Button {
+                    perform(on: thread) { client in await model.setUnread(thread, to: !thread.unread, using: client) }
+                } label: {
+                    Label(thread.unread ? "Mark as read" : "Mark as unread", systemImage: thread.unread ? "envelope.open" : "envelope.badge")
+                }
+                Divider()
+                Button(role: .destructive) { deleting = thread } label: { Label("Delete…", systemImage: "trash") }
+            }
+            // On the row itself, so the question appears next to the thread it is about.
+            .confirmationDialog("Delete “\(thread.displayTitle)”?", isPresented: isDeleting(thread), titleVisibility: .visible) {
+                Button("Delete chat", role: .destructive) {
+                    perform(on: thread) { client in await model.delete(thread, using: client) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This chat and all of its messages are removed from Hermes on your machine. This can’t be undone.")
+            }
+            .disabled(isBusy)
     }
 
     private func pinButton(_ thread: SessionSummary) -> some View {
@@ -487,6 +630,7 @@ struct ThreadsRootView: View {
 
     private func botName(for thread: SessionSummary) -> String? {
         #if DEBUG
+        if ThreadsShowcase.isActive { return app.threadsBotName(for: thread) }
         if ThreadsDebug.usesSampleList { return thread.profile?.capitalized }
         #endif
         return app.threadsBotName(for: thread)
@@ -517,13 +661,13 @@ struct ThreadsRootView: View {
         @Bindable var model = model
         return Menu {
             Picker("Started from", selection: $model.filter.source) {
-                Label("All threads", systemImage: "tray.full")
+                Label("All chats", systemImage: "tray.full")
                     .tag(ThreadSource?.none)
                 ForEach(model.sourceOptions) { option in
                     Label {
                         Text(option.source.title)
                         if let count = option.count {
-                            Text(count == 1 ? "1 thread" : "\(count.formatted()) threads")
+                            Text(count == 1 ? "1 chat" : "\(count.formatted()) chats")
                         }
                     } icon: {
                         Image(systemName: option.source.symbol)
@@ -533,7 +677,7 @@ struct ThreadsRootView: View {
             }
             Divider()
             Toggle(isOn: $model.filter.includesScheduledRuns) {
-                Label("Include scheduled runs", systemImage: "calendar.badge.clock")
+                Label("Include routine runs", systemImage: "clock")
             }
             .disabled(model.filter.source != nil)
             Toggle(isOn: $model.filter.includesArchived) {
@@ -542,54 +686,54 @@ struct ThreadsRootView: View {
         } label: {
             Image(systemName: model.filter.isDefault ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
-        .accessibilityLabel("Filter threads")
+        .accessibilityLabel("Filter chats")
         .accessibilityValue(filterAccessibilityValue)
     }
 
     private var filterAccessibilityValue: String {
-        var parts = [model.filter.source.map { "Started from \($0.title)" } ?? "All threads"]
+        var parts = [model.filter.source.map { "Started from \($0.title)" } ?? "All chats"]
         if model.filter.source == nil {
-            parts.append(model.filter.includesScheduledRuns ? "including scheduled runs" : "scheduled runs hidden")
+            parts.append(model.filter.includesScheduledRuns ? "including routine runs" : "routine runs hidden")
         }
         if model.filter.includesArchived { parts.append("including archived") }
         return parts.joined(separator: ", ")
     }
 
-    @ViewBuilder private var composeButton: some View {
+    @ViewBuilder private var newChatMenuItems: some View {
         if app.threadsHasSeveralMacs {
-            // More than one Mac: ask which one (and which bot there) the thread is on.
             let targets = app.threadsComposeTargets
-            Menu {
-                ForEach(app.threadsMacs.filter(\.canStartThreads)) { mac in
-                    Section(mac.isActive ? "On \(mac.name) (in use)" : "On \(mac.name)") {
-                        ForEach(targets.filter { $0.instanceID == mac.id }) { target in
-                            Button(target.botName ?? "New thread") { startNewThread(profile: target.profile, instanceID: target.instanceID) }
-                        }
+            ForEach(app.threadsMacs.filter(\.canStartThreads)) { mac in
+                Section(mac.isActive ? "On \(mac.name) (in use)" : "On \(mac.name)") {
+                    ForEach(targets.filter { $0.instanceID == mac.id }) { target in
+                        Button(target.botName ?? "New chat") { startNewThread(profile: target.profile, instanceID: target.instanceID) }
                     }
                 }
+            }
+        } else {
+            let bots = app.threadsMacs.first?.profiles ?? app.profiles
+            Section("New chat with") {
+                ForEach(bots) { bot in
+                    Button(bot.title) { startNewThread(profile: bot.name) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var composeButton: some View {
+        if app.threadsHasSeveralMacs || app.threadsHasSeveralBots {
+            Menu {
+                newChatMenuItems
             } label: {
                 Image(systemName: "square.and.pencil")
             }
-            .accessibilityLabel("New thread")
-        } else if app.threadsHasSeveralBots {
-            // More than one bot: ask which one the new thread is with.
-            Menu {
-                Section("New thread with") {
-                    ForEach(app.profiles) { bot in
-                        Button(bot.title) { startNewThread(profile: bot.name) }
-                    }
-                }
-            } label: {
-                Image(systemName: "square.and.pencil")
-            }
-            .accessibilityLabel("New thread")
+            .accessibilityLabel("New chat")
         } else {
             Button {
                 startNewThread(profile: nil)
             } label: {
                 Image(systemName: "square.and.pencil")
             }
-            .accessibilityLabel("New thread")
+            .accessibilityLabel("New chat")
         }
     }
 

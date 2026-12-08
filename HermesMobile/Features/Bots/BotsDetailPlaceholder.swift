@@ -25,12 +25,15 @@ struct BotsDetailPlaceholder: View {
                     BotDetailView(botName: bots[0].name, isOverviewBesideList: true)
                         .environment(store)
                 } else if bots.count > 1 {
-                    EmptyStateView(
-                        symbol: "person.2", title: "Choose a bot",
-                        message: "Pick a bot to see its service, its model and its persona, or a channel to see how it is set up.")
+                    ZStack {
+                        PortalBackdropView()
+                        EmptyStateView(
+                            symbol: "cpu", title: "Choose an agent",
+                            message: "Pick an agent to see its service, model, and persona, or a channel to see how it is configured.")
+                    }
                 }
             }
-            // Otherwise the list beside this says what is going on: loading, no bots, or why not.
+            // Otherwise the list beside this says what is going on: loading, no agents, or why not.
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .hermesScreenBackground()

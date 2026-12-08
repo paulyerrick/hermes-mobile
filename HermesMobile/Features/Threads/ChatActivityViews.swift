@@ -16,6 +16,7 @@ struct ChatActivityView: View {
 
     var body: some View {
         let hiddenCount = folds && !isUnfolded ? activity.entries.count - ChatActivity.visibleWhenFolded : 0
+        let shape = RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             if folds {
                 ChatStep(
@@ -41,6 +42,12 @@ struct ChatActivityView: View {
                 }
             }
         }
+        .padding(.horizontal, Spacing.sm + 2)
+        .padding(.vertical, Spacing.xxs)
+        .background(.hermesSurface.opacity(0.45), in: shape)
+        .overlay(
+            shape.strokeBorder(.hermesHairline, style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+        )
     }
 }
 

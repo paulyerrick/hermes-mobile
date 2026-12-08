@@ -34,7 +34,7 @@ struct AutomationsRootView: View {
     var body: some View {
         @Bindable var model = model
         ScrollViewReader { proxy in
-            LoaderView(model.jobs, loadingLabel: "Loading scheduled jobs…", retry: { await model.reload(using: app.client) }) { jobs in
+            LoaderView(model.jobs, loadingLabel: "Loading routines…", retry: { await model.reload(using: app.client) }) { jobs in
                 content(AutomationsJobGroups(jobs))
             }
             .task(id: app.changes(.cron)) {
@@ -53,13 +53,13 @@ struct AutomationsRootView: View {
             }
         }
         .hermesScreenBackground()
-        .navigationTitle("Automations")
+        .navigationTitle("Routines")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     newJobSheet = freshJobSheet()
                 } label: {
-                    Label("New scheduled job", systemImage: "plus")
+                    Label("New routine", systemImage: "plus")
                 }
             }
         }
@@ -91,22 +91,22 @@ struct AutomationsRootView: View {
         let webhooks = model.webhooks.value
         if groups.isEmpty, webhooks?.subscriptions.isEmpty == true, webhooks?.enabled == true, model.notice == nil {
             EmptyStateView(
-                symbol: "calendar.badge.clock",
-                title: "Nothing scheduled yet",
-                message: "Jobs \(app.agentName) runs on its own show up here: a morning briefing, a weekly review, a reminder. Create one here, or ask \(app.agentName) to set one up in any thread.",
-                actionTitle: "New scheduled job"
+                symbol: "clock",
+                title: "No routines yet",
+                message: "Routines \(app.agentName) runs on its own show up here: a morning briefing, a weekly review, a reminder. Create one here, or ask \(app.agentName) in any chat.",
+                actionTitle: "New routine"
             ) {
                 newJobSheet = freshJobSheet()
             }
         } else {
             List {
                 noticeSection
-                jobSection("Up next", groups.upNext)
+                jobSection("Scheduled", groups.upNext)
                 jobSection("Paused", groups.paused)
                 jobSection("Finished", groups.finished)
                 if groups.isEmpty {
-                    AutomationsGroup("Scheduled jobs") {
-                        Text("No scheduled jobs yet. Tap + to create one, or ask \(app.agentName) to set one up in any thread.")
+                    AutomationsGroup("Routines") {
+                        Text("No routines yet. Tap + to create one, or ask \(app.agentName) in any chat.")
                             .font(.hermesSubheadline)
                             .foregroundStyle(.hermesInkSecondary)
                     }

@@ -96,34 +96,45 @@ struct PairingWelcomeView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        PairingScaffold {
-            VStack(alignment: .leading, spacing: Spacing.lg) {
-                HermesMark()
-                    .fill(.hermesAccent)
-                    .frame(width: 64, height: 56)
-                    .accessibilityHidden(true)
-                Text(isAddingMac ? "Add another Mac" : "Hermes")
-                    .font(.hermesLargeTitle)
-                    .foregroundStyle(.hermesInk)
-                    .accessibilityAddTraits(.isHeader)
-                Text(isAddingMac
-                    ? "Every Mac runs its own Hermes. Pair another one and its threads show up beside the others; you choose which Mac is in use."
-                    : "Your Hermes agent, in your pocket: read every thread, steer your bots and see what it knows about you.")
-                    .font(dynamicTypeSize.isAccessibilitySize ? .hermesBody : .hermesTitle3.weight(.regular))
-                    .foregroundStyle(.hermesInkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } actions: {
-            Button(action: onScan) {
-                Label("Scan pairing code", systemImage: "qrcode.viewfinder")
-            }
-            .buttonStyle(.hermesPrimary)
+        ZStack {
+            PortalBackdropView()
 
-            Button("Paste a link instead", action: onPaste)
-                .buttonStyle(.hermesSecondary)
+            PairingScaffold {
+                VStack(alignment: .leading, spacing: Spacing.lg) {
+                    if isAddingMac {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Add another machine")
+                                .font(.hermesLargeTitle)
+                                .foregroundStyle(.hermesInk)
+                                .accessibilityAddTraits(.isHeader)
+                            Text("// PAIR MACHINE")
+                                .font(.hermesMonoMicro)
+                                .tracking(1.1)
+                                .foregroundStyle(.hermesInkTertiary)
+                        }
+                    } else {
+                        PortalWordmarkHeader(subtitle: "// NOUS RESEARCH")
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    Text(isAddingMac
+                        ? "Every machine runs its own Hermes agents. Pair another Mac and its agents and chats appear right beside your others."
+                        : "Your Hermes agents, in your pocket: follow every chat, steer your agents, and inspect what they know.")
+                        .font(dynamicTypeSize.isAccessibilitySize ? .hermesBody : .hermesCallout)
+                        .foregroundStyle(.hermesInkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } actions: {
+                Button(action: onScan) {
+                    Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+                }
+                .buttonStyle(.hermesPrimary)
 
-            help
+                Button("Paste a link instead", action: onPaste)
+                    .buttonStyle(.hermesSecondary)
+
+                help
+            }
         }
     }
 

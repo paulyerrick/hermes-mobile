@@ -102,6 +102,9 @@ struct SystemRootView: View {
                 connectionSummary
             }
         }
+        .background(alignment: .top) {
+            PortalHeroBanner(artwork: .veil, height: 112)
+        }
         .scrollPosition($scrollPosition)
         .refreshable { await retry() }
         .hermesScreenBackground()
@@ -179,7 +182,7 @@ struct SystemRootView: View {
             // (its first view opens on them), so the row only says what it leads to.
             entry(.usage, symbol: "chart.bar", title: "Usage", detail: Self.usageSummary(showsDetailColumn ? nil : value.week))
             entry(.logs(nil), symbol: "text.alignleft", title: "Logs", detail: "Recent activity, warnings and errors")
-            entry(.machine, symbol: "desktopcomputer", title: "This Mac", detail: Self.machineSummary(value.machine))
+            entry(.machine, symbol: "desktopcomputer", title: "This machine", detail: Self.machineSummary(value.machine))
         }
 
         if let model = value.model, !model.model.isEmpty {

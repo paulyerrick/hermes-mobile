@@ -19,15 +19,19 @@ struct SectionHeader<Trailing: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+        HStack(alignment: .center, spacing: Spacing.sm) {
             Text(title)
                 .textCase(.uppercase)
-                .tracking(0.6)
+                .tracking(0.9)
                 .foregroundStyle(.hermesInkTertiary)
             if let count {
                 Text(count, format: .number)
+                    .font(.hermesMonoMicro)
                     .monospacedDigit()
-                    .foregroundStyle(.hermesInkTertiary.opacity(0.8))
+                    .foregroundStyle(.hermesAccent)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.hermesAccentSoft, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             }
             Spacer(minLength: Spacing.sm)
             trailing
