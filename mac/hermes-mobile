@@ -235,7 +235,24 @@ def lan_ip() -> str | None:
     return None
 
 
-def find_hermes() -> str:
+def find_hermes(preferred: str | None = None) -> str:
+    if preferred:
+        expanded = Path(preferred).expanduser()
+        candidates = []
+        if "/" in preferred:
+            candidates.append(str(expanded))
+        else:
+            found = shutil.which(preferred)
+            if found:
+                candidates.append(found)
+            candidates.append(str(Path.home() / ".local/bin" / preferred))
+        for candidate in candidates:
+            if candidate and os.access(candidate, os.X_OK):
+                return str(Path(candidate).absolute())
+        raise Problem(
+            "Couldn't find the `%s` command on this Mac." % preferred,
+            "Make sure it is installed and executable (for Canary, open Hermes Agent Canary once so "
+            "`~/.local/bin/hermes-canary` is created), or pass an explicit path with `--hermes`.")
     found = shutil.which("hermes")
     fallback = Path.home() / ".local/bin/hermes"
     for candidate in ([found] if found else []) + [str(fallback)]:
@@ -310,7 +327,13 @@ def resolve_settings(args) -> Settings:
         else:
             lan = saved.get("mode") == "lan"
 
-    hermes = find_hermes()
+    requested_hermes = getattr(args, "hermes", None)
+    if requested_hermes:
+        hermes = find_hermes(requested_hermes)
+    elif saved.get("hermes") and os.access(saved["hermes"], os.X_OK):
+        hermes = saved["hermes"]
+    else:
+        hermes = find_hermes()
 
     if host is not None:
         try:
@@ -861,6 +884,9 @@ def cmd_status(_args) -> int:
         rows.append(("Hermes backend", "not answering at %s" % (probe_url(settings) if settings.bind else "?")))
         rows.append(("Access token", "created " + how_long_ago(time.time() - TOKEN_PATH.stat().st_mtime)))
 
+    if settings.hermes:
+        rows.append(("Hermes binary", settings.hermes))
+
     for index, (url, kind) in enumerate(settings.labelled_urls()):
         rows.append(("Phones connect to" if index == 0 else "", "%s  (%s)" % (url, kind)))
 
@@ -1022,6 +1048,12 @@ def add_network_flags(parser) -> None:
                      help="go back to Tailscale only")
     parser.add_argument("--host", metavar="IP", help="serve on this IPv4 address of this Mac instead")
     parser.add_argument("--port", metavar="N", type=int, help="port to serve on (default %d)" % DEFAULT_PORT)
+    engine = parser.add_mutually_exclusive_group()
+    engine.add_argument("--canary", dest="hermes", action="store_const", const="hermes-canary",
+                        help="run the Hermes Agent Canary engine (`hermes-canary`)")
+    engine.add_argument("--stable", dest="hermes", action="store_const", const="hermes",
+                        help="run the stable Hermes CLI (`hermes`)")
+    engine.add_argument("--hermes", metavar="PATH", help="explicit `hermes` binary name or path to run")
 
 
 def build_parser() -> argparse.ArgumentParser:
