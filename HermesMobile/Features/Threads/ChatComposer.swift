@@ -12,8 +12,13 @@ struct ChatComposer: View {
     var removeAttachment: (OutgoingAttachment.ID) -> Void = { _ in }
     /// Nil hides the plus button.
     var attach: ChatAttachActions?
-    /// Quiet mono readout inside the composer footer (e.g. agent or model name).
-    var contextLabel: String? = nil
+    /// The model the thread runs on, shown in the footer. Nil hides it.
+    var modelLabel: String? = nil
+    /// Opens the model menu. Nil shows the model without a way to change it.
+    var pickModel: (() -> Void)? = nil
+    /// The `/` menu for what is typed.
+    var suggestions: [SlashSuggestion] = []
+    var pickSuggestion: (SlashSuggestion) -> Void = { _ in }
     var isFocused: FocusState<Bool>.Binding
     let placeholder: String
     /// A reply is being written; the button stops it instead of sending.
@@ -37,6 +42,9 @@ struct ChatComposer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
+            if !suggestions.isEmpty {
+                ChatSlashMenu(suggestions: suggestions, pick: pickSuggestion)
+            }
             if !attachments.isEmpty || preparing > 0 {
                 ChatAttachmentTray(attachments: attachments, preparing: preparing, remove: removeAttachment)
             }
@@ -62,13 +70,8 @@ struct ChatComposer: View {
                 if let attach {
                     ChatAttachButton(actions: attach, diameter: buttonDiameter)
                 }
-                if let contextLabel, !contextLabel.isEmpty {
-                    Text(contextLabel)
-                        .font(.hermesMonoMicro)
-                        .textCase(.uppercase)
-                        .tracking(0.6)
-                        .foregroundStyle(.hermesInkTertiary)
-                        .lineLimit(1)
+                if let modelLabel = modelLabel?.nonEmptyTrimmed {
+                    modelButton(modelLabel)
                 }
                 Spacer(minLength: 0)
 
@@ -90,6 +93,42 @@ struct ChatComposer: View {
         .overlay(cardShape.strokeBorder(.hermesHairline, lineWidth: 1))
     }
 
+    /// The model, as a quiet chip that opens the model menu.
+    @ViewBuilder private func modelButton(_ label: String) -> some View {
+        let chip = HStack(spacing: 3) {
+            Image(systemName: "cpu")
+                .imageScale(.small)
+            Text(label.shortModelName)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if pickModel != nil {
+                Image(systemName: "chevron.up.chevron.down")
+                    .imageScale(.small)
+            }
+        }
+        .font(.hermesMonoMicro)
+        .tracking(0.4)
+        .foregroundStyle(pickModel == nil ? Color.hermesInkTertiary : Color.hermesInkSecondary)
+        .padding(.horizontal, Spacing.sm)
+        .frame(minHeight: 28)
+        .background(.hermesSurface.opacity(pickModel == nil ? 0 : 1), in: Capsule())
+        .overlay(Capsule().strokeBorder(.hermesHairline, lineWidth: pickModel == nil ? 0 : 1))
+
+        if let pickModel {
+            Button(action: pickModel) {
+                chip
+                    .frame(minHeight: 38)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Model: \(label)")
+            .accessibilityHint("Switches the model this thread runs on")
+        } else {
+            chip
+                .accessibilityLabel("Model: \(label)")
+        }
+    }
+
     private func actionButton(symbol: String, label: String, fill: Color, ink: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
@@ -102,6 +141,67 @@ struct ChatComposer: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+/// The `/` menu: commands and skills that match what is typed, above the field.
+struct ChatSlashMenu: View {
+    let suggestions: [SlashSuggestion]
+    let pick: (SlashSuggestion) -> Void
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.md, style: .continuous) }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(suggestions) { suggestion in
+                    Button {
+                        pick(suggestion)
+                    } label: {
+                        row(suggestion)
+                    }
+                    .buttonStyle(.plain)
+                    if suggestion.id != suggestions.last?.id {
+                        Divider().overlay(Color.hermesHairline)
+                    }
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: 196)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(.portalComposerFill, in: shape)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.hermesHairline, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Commands")
+    }
+
+    private func row(_ suggestion: SlashSuggestion) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+            Text(suggestion.display)
+                .font(.hermesMonoSmall.weight(.semibold))
+                .foregroundStyle(suggestion.isSkill ? Color.hermesAccentStrong : Color.hermesInk)
+                .lineLimit(1)
+                .layoutPriority(1)
+            if !suggestion.meta.isEmpty {
+                Text(suggestion.meta)
+                    .font(.hermesCaption)
+                    .foregroundStyle(.hermesInkTertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Spacing.md)
+        .frame(minHeight: Layout.minTapTarget)
+        .contentShape(Rectangle())
+    }
+}
+
+private extension String {
+    var nonEmptyTrimmed: String? {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }
 

@@ -151,6 +151,9 @@ public final class ChatSession: Identifiable {
     public private(set) var isLoadingEarlier = false
     /// True once the first `load()` has finished, whether it found rows or not.
     public private(set) var hasLoaded = false
+    /// True for a thread this object created on the Mac (to switch its model, say)
+    /// before anything was said in it: it is still a new chat.
+    public private(set) var isNewHere = false
     /// The profile (bot) the thread belongs to; nil means the backend's own.
     public let profile: String?
     /// True for a conversation that never resets: a bot's Bot Chat. Sending
@@ -305,6 +308,12 @@ public final class ChatSession: Identifiable {
     /// Sends a message, with any pictures and files. It appears in the transcript at
     /// once and is marked failed if the backend never takes it.
     public func send(_ text: String, attachments: [OutgoingAttachment] = []) async {
+        await send(text, attachments: attachments, shownAs: nil)
+    }
+
+    /// Sends `text` while the transcript shows `shownAs` (a skill's expanded body goes
+    /// to Hermes; the bubble keeps the `/skill` that was typed).
+    func send(_ text: String, attachments: [OutgoingAttachment] = [], shownAs: String?) async {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
         if keepsOneConversation, attachments.isEmpty, case .compact(let focus, let rerouted) = BotChatCommand.interpret(text) {
@@ -316,8 +325,9 @@ public final class ChatSession: Identifiable {
             return
         }
         failure = nil
+        isNewHere = false
         let shown = attachments.map(\.shown)
-        let itemID = reducer.appendUserMessage(text, attachments: shown)
+        let itemID = reducer.appendUserMessage(shownAs ?? text, attachments: shown)
         let turnsBefore = reducer.completedTurns
         submitting += 1
         publish()
@@ -513,6 +523,40 @@ public final class ChatSession: Identifiable {
 
     // MARK: - Attaching
 
+    // MARK: - For commands and the model menu (ChatCommands.swift)
+
+    var gateway: any GatewayTransport { transport }
+
+    /// The live session's id, attaching (or creating the thread) first if needed.
+    func liveSession() async throws -> String {
+        do {
+            return try await attach()
+        } catch let error as HermesError where Self.isStaleRuntime(error) {
+            runtimeID = nil
+            return try await attach()
+        }
+    }
+
+    func noteModel(_ model: String) {
+        self.model = model
+    }
+
+    func addNotice(_ text: String, style: Notice.Style = .info) {
+        reducer.appendNotice(text, style: style)
+        publish()
+    }
+
+    func beginCommand() {
+        failure = nil
+        submitting += 1
+        publish()
+    }
+
+    func endCommand() {
+        submitting = max(0, submitting - 1)
+        publish()
+    }
+
     /// Attaches the thread to the socket (once) and returns its runtime id.
     private func attach() async throws -> String {
         if let runtimeID { return runtimeID }
@@ -543,6 +587,7 @@ public final class ChatSession: Identifiable {
         } else {
             result = try await transport.call("session.create", .object(params), timeout: 60)
             storedSessionID = result["stored_session_id"].stringValue?.nonEmpty
+            isNewHere = true
         }
         guard let runtime = result["session_id"].stringValue?.nonEmpty else {
             throw HermesError.decoding("the backend did not return a session id")

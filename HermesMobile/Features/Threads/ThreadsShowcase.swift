@@ -17,6 +17,31 @@ nonisolated enum ThreadsShowcase {
     static let agentName = "Hermes Agent"
     static let model = "hermes-4-70b"
 
+    /// What the model menu lists on the showcase install.
+    static let modelOptions: JSONValue = [
+        "model": .string(model), "provider": "mlx",
+        "providers": [
+            ["slug": "mlx", "name": "On this Mac", "authenticated": true, "models": [.string(model), "qwen3-32b", "gpt-oss-20b"]],
+            ["slug": "openrouter", "name": "OpenRouter", "authenticated": true,
+             "models": ["anthropic/claude-sonnet-4.5", "openai/gpt-5", "google/gemini-2.5-pro"]],
+        ],
+    ]
+
+    /// The `/` menu on the showcase install, filtered by what is typed.
+    static func slashCompletions(for text: String) -> JSONValue {
+        let commands: [(String, String)] = [
+            ("/model", "Switch the model this thread runs on"), ("/compress", "Summarise earlier turns to free up context"),
+            ("/retry", "Run the last message again"), ("/undo", "Take back the last exchange"),
+            ("/skills", "List the skills this agent can use"), ("/personality", "Change how the agent talks"),
+            ("/plan", "Plan before doing"), ("/goal", "Set a goal the agent works toward"),
+        ]
+        let typed = text.lowercased()
+        let items = commands.filter { $0.0.hasPrefix(typed) }.map { command, meta -> JSONValue in
+            ["text": .string(command), "display": .string(command), "meta": .string(meta), "kind": "command"]
+        }
+        return ["items": .array(items), "replace_from": 1]
+    }
+
     /// True when the launch route has `showcase` in it, whichever tab the route was
     /// meant for, so every tab shows the same made-up install in one launch.
     static let isActive = DebugLaunchOptions.routeParts.contains { $0.contains("showcase") }
@@ -670,6 +695,18 @@ nonisolated final class ThreadsShowcaseTransport: GatewayTransport, @unchecked S
             lock.withLock { turn }?.cancel()
             emit("message.complete", ["status": "interrupted"])
             return ["status": "interrupted"]
+        case "model.options":
+            return ThreadsShowcase.modelOptions
+        case "config.set":
+            let value = params["value"].stringValue ?? ThreadsShowcase.model
+            let model = String(value.split(separator: " ").first ?? Substring(ThreadsShowcase.model))
+            emit("session.info", ["model": .string(model)])
+            return ["key": "model", "value": .string(model)]
+        case "complete.slash":
+            return ThreadsShowcase.slashCompletions(for: params["text"].stringValue ?? "/")
+        case "slash.exec":
+            let command = params["command"].stringValue ?? ""
+            return ["output": .string("Sample data: /\(command) would run on your Mac.")]
         default:
             return [:]
         }

@@ -48,7 +48,7 @@ import UniformTypeIdentifiers
 /// Extra arguments:
 ///
 ///     -debugFlags a,b,c        offline (chat shows the offline state), focus (keyboard up), details (details
-///                              sheet), copy (copy the thread's text), chatpin / chatunpin / chatarchive /
+///                              sheet), modelpicker (the model menu), copy (copy the thread's text), chatpin / chatunpin / chatarchive /
 ///                              chatunarchive / chatrename (the chat menu's edits, on an owned thread only), slowearlier (hold an earlier page back
 ///                              two seconds), expand (open a thinking block and two tool calls), top (scroll to the
 ///                              top, loading earlier messages), scrollup (scroll up after -debugDelay seconds),

@@ -43,6 +43,8 @@ struct ChatView: View {
     @State private var isPickingFiles = false
     @State private var isTakingPhoto = false
     @State private var isDropTargeted = false
+    /// The `/` menu for what is in the composer.
+    @State private var slashSuggestions: [SlashSuggestion] = []
 
     init(chat: ChatSession, summary: SessionSummary? = nil, options: ChatViewOptions = ChatViewOptions()) {
         self.chat = chat
@@ -111,6 +113,7 @@ struct ChatView: View {
         // Kept as it is typed, not only on the way out, so the words are safe
         // whatever becomes of this screen.
         .onChange(of: draft) { ChatDrafts.save(draft, for: chat.id) }
+        .task(id: draft) { await loadSlashSuggestions(for: draft) }
         .onChange(of: attachments) { ChatDrafts.save(attachments, for: chat.id) }
         .onChange(of: isWaitingOnOwner) { _, isWaiting in
             // Whatever Hermes is asking must not sit behind the keyboard.
@@ -125,6 +128,19 @@ struct ChatView: View {
             switch sheet {
             case .details:
                 ChatDetailsSheet(chat: chat, summary: summary, botName: botName)
+            case .model:
+                ChatModelPicker(chat: chat, current: currentModel) { outcome in
+                    switch outcome {
+                    case .switched(let model):
+                        banner = ChatBanner(title: "Now using \(model.shortModelName)", message: nil, isFailure: false)
+                    case .deferred(let model):
+                        banner = ChatBanner(
+                            title: "Switching to \(model.shortModelName)", message: "It takes over when the current reply finishes.",
+                            isFailure: false)
+                    case .needsConfirmation:
+                        break
+                    }
+                }
             case .selectText(let text):
                 ChatSelectTextSheet(text: text)
             }
@@ -192,7 +208,7 @@ struct ChatView: View {
     /// Rename, pin and archive: not for a conversation that must keep its title
     /// (a Bot Chat is found by it), nor for canned data.
     private var canEditThread: Bool {
-        chat.storedSessionID != nil && !options.isForeverChat && !options.isSample
+        chat.storedSessionID != nil && !chat.isNewHere && !options.isForeverChat && !options.isSample
     }
 
     /// The tab bar steps aside for a thread only where that gives the composer its
@@ -202,6 +218,17 @@ struct ChatView: View {
     private var hidesTabBar: Bool {
         guard !showsDetailColumn else { return false }
         return tabBarPlacement == nil || tabBarPlacement == .bottomBar
+    }
+
+    /// The model the thread runs on: what the live session said, else the stored
+    /// thread's, else the bot's default.
+    private var currentModel: String? {
+        chat.model ?? chat.usage?.model ?? summary?.model ?? agentProfile?.model
+    }
+
+    /// The model can be changed from here on a live install, not on canned data.
+    private var canPickModel: Bool {
+        !isOffline && !chat.isStreaming
     }
 
     private var isWaitingOnOwner: Bool {
@@ -300,7 +327,13 @@ struct ChatView: View {
                 text: $draft, attachments: attachments, preparing: preparing,
                 removeAttachment: { id in attachments.removeAll { $0.id == id } },
                 attach: attachActions,
-                contextLabel: resolvedAgentTitle,
+                modelLabel: currentModel ?? (isOffline ? nil : "Model"),
+                pickModel: canPickModel ? { composerFocused = false; sheet = .model } : nil,
+                suggestions: slashSuggestions,
+                pickSuggestion: { suggestion in
+                    draft = suggestion.insertion + " "
+                    slashSuggestions = []
+                },
                 isFocused: $composerFocused, placeholder: dynamicTypeSize.isAccessibilitySize ? "Message" : "Message \(resolvedAgentTitle)…",
                 isStreaming: chat.isStreaming,
                 canSend: !isOffline, send: send, stop: { Task { await chat.stop() } })
@@ -450,6 +483,10 @@ struct ChatView: View {
         let text = draft.threadsTrimmed ?? ""
         let sending = attachments
         guard !isOffline, preparing == 0, !text.isEmpty || !sending.isEmpty else { return }
+        if sending.isEmpty, Self.isCommand(text) {
+            runCommand(text)
+            return
+        }
         draft = ""
         attachments = []
         scroll.jumpToLatest()
@@ -463,6 +500,47 @@ struct ChatView: View {
                 if attachments.isEmpty { attachments = sending }
             }
         }
+    }
+
+    /// `/name …` on one line is a command for Hermes, not a message for the model.
+    /// A path such as `/Users/me/file` is not: command names have no slash in them.
+    static func isCommand(_ text: String) -> Bool {
+        guard text.hasPrefix("/"), !text.contains("\n") else { return false }
+        let name = text.dropFirst().prefix { $0 != " " }
+        return !name.isEmpty && !name.contains("/")
+    }
+
+    private func runCommand(_ text: String) {
+        draft = ""
+        slashSuggestions = []
+        scroll.jumpToLatest()
+        Task {
+            switch await chat.runCommand(text) {
+            case .done:
+                break
+            case .prefill(let message):
+                if draft.isEmpty { draft = message }
+            case .showModelPicker:
+                composerFocused = false
+                sheet = .model
+            }
+        }
+    }
+
+    /// Fills the `/` menu while a command name or its argument is being typed.
+    private func loadSlashSuggestions(for text: String) async {
+        guard text.hasPrefix("/"), !text.contains("\n"), !isOffline else {
+            if !slashSuggestions.isEmpty { slashSuggestions = [] }
+            return
+        }
+        // Wait for a pause in typing; a new keystroke cancels this.
+        try? await Task.sleep(for: .milliseconds(text == "/" ? 0 : 180))
+        guard !Task.isCancelled else { return }
+        let found = (try? await chat.slashSuggestions(for: text)) ?? []
+        guard !Task.isCancelled, draft == text else { return }
+        // Once the typed text is exactly the only suggestion, the menu has nothing left to offer.
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        slashSuggestions = Array(found.filter { $0.insertion != trimmed }.prefix(30))
     }
 
     /// Reads a picked or dropped item into the composer, saying so if it cannot be sent.
@@ -593,6 +671,7 @@ struct ChatViewOptions: Hashable {
 
 private enum ChatSheet: Identifiable, Hashable {
     case details
+    case model
     case selectText(String)
 
     var id: Self { self }
@@ -627,7 +706,7 @@ private struct ChatTranscriptArea: View {
             } else {
                 LoadingView("Loading chat…")
             }
-        } else if chat.storedSessionID == nil {
+        } else if chat.storedSessionID == nil || chat.isNewHere {
             portalEmptyStage(
                 title: "Talk to \(agentName)",
                 message: "Ask a question or hand over a task. It runs on your machine with all of its tools and memories, streaming back here live."
@@ -691,6 +770,7 @@ extension ChatView {
         }
         if ThreadsDebug.has("focus") { composerFocused = true }
         if ThreadsDebug.has("details") { sheet = .details }
+        if ThreadsDebug.has("modelpicker") { sheet = .model }
         if ThreadsDebug.has("copy") { await copyThread() }
         // The menu's edits, only on a thread this build created (named in -debugOwnedThreads).
         if let id = chat.storedSessionID, ThreadsDebug.ownedThreadIDs.contains(id) {
